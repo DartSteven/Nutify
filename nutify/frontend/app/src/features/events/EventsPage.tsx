@@ -7,11 +7,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
+import { confirmAction, showAlert } from '../../i18n/translate'
 import { withTarget } from '../../lib/api/client'
 import { getVariableConfig } from '../../lib/api/settings'
 import { useAppStore } from '../../store/appStore'
 import {
   buildStats,
+  EVENT_TYPE_LABELS,
   formatDateTime,
   formatEventType,
   getEventDurationLabel,
@@ -29,7 +31,7 @@ function notify(message: string, type: 'success' | 'error' | 'warning' | 'info')
     return
   }
   if (type === 'error') {
-    window.alert(message)
+    showAlert(message)
   }
 }
 
@@ -168,7 +170,7 @@ export function EventsPage() {
   }
 
   const deleteEvent = async (eventId: number) => {
-    if (!window.confirm('Are you sure you want to delete this event?')) {
+    if (!confirmAction('Are you sure you want to delete this event?')) {
       return
     }
     try {
@@ -219,7 +221,7 @@ export function EventsPage() {
       notify('Select at least one event', 'warning')
       return
     }
-    if (!window.confirm('Are you sure you want to delete the selected events?')) {
+    if (!confirmAction('Are you sure you want to delete the selected events?')) {
       return
     }
     try {
@@ -243,7 +245,7 @@ export function EventsPage() {
   }
 
   const clearAllStats = () => {
-    if (!window.confirm('Are you sure you want to reset the statistics counters?')) {
+    if (!confirmAction('Are you sure you want to reset the statistics counters?')) {
       return
     }
     setStats({
@@ -367,15 +369,9 @@ export function EventsPage() {
           <label htmlFor="eventTypeFilter">Event Type</label>
           <select id="eventTypeFilter" value={eventTypeFilter} onChange={(event) => setEventTypeFilter(event.target.value)}>
             <option value="all">All Types</option>
-            <option value="ONBATT">On Battery</option>
-            <option value="ONLINE">Online</option>
-            <option value="LOWBATT">Low Battery</option>
-            <option value="COMMOK">Comm OK</option>
-            <option value="COMMBAD">Comm Bad</option>
-            <option value="SHUTDOWN">Shutdown</option>
-            <option value="REPLBATT">Replace Battery</option>
-            <option value="NOCOMM">No Communication</option>
-            <option value="NOPARENT">No Parent</option>
+            {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
           </select>
         </div>
         <div className="events_filter_group">
@@ -425,6 +421,11 @@ export function EventsPage() {
             </tr>
           </thead>
           <tbody id="eventsTableBody">
+            {filteredEvents.length === 0 ? (
+              <tr>
+                <td className="events_empty" colSpan={6}>No events in this period</td>
+              </tr>
+            ) : null}
             {filteredEvents.map((row) => (
               <tr key={row.id}>
                 <td>

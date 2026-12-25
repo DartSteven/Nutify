@@ -5,6 +5,7 @@
  */
 
 import type { BatteryHistoryPayload, BatteryPoint } from './batteryCharts'
+import { asNumber } from '../../lib/utils/numbers'
 
 export type MetricStats = {
   min: number
@@ -12,22 +13,6 @@ export type MetricStats = {
   avg: number
   current: number
   available: boolean
-}
-
-export function asNumber(value: unknown, fallback = 0) {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return fallback
-  }
-  return numeric
-}
-
-export function asNullableNumber(value: unknown) {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return null
-  }
-  return numeric
 }
 
 export function asRecord(value: unknown): Record<string, unknown> {

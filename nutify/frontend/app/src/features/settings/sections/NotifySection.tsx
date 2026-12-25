@@ -5,10 +5,13 @@
  */
 
 import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { getNotificationOptions, saveNotificationOptions } from '../../../lib/api/settingsNotifications'
 import { useAppStore } from '../../../store/appStore'
 import { useMailSectionController } from './mail/useMailSectionController'
 import { useNtfySectionController } from './ntfy/useNtfySectionController'
+import { NotificationDelayCard } from './shared/NotificationDelayCard'
 import { LEGACY_NOTIFICATION_EVENTS } from './shared/notificationEvents'
 import { useTelegramSectionController } from './telegram/useTelegramSectionController'
 import { useWebhookSectionController } from './webhook/useWebhookSectionController'
@@ -31,6 +34,23 @@ export function NotifySection() {
   const ntfy = useNtfySectionController()
   const telegram = useTelegramSectionController()
   const webhook = useWebhookSectionController()
+  const queryClient = useQueryClient()
+  const optionsKey = ['settings', 'notification-options', activeTargetId]
+  const { data: options } = useQuery({
+    queryKey: optionsKey,
+    queryFn: () => getNotificationOptions(activeTargetId),
+  })
+  const optionsMutation = useMutation({
+    mutationFn: (input: Parameters<typeof saveNotificationOptions>[0]) => saveNotificationOptions(input, activeTargetId),
+    onSuccess: (saved) => queryClient.setQueryData(optionsKey, saved),
+  })
+  const pushEvents = options?.webpush_events ?? []
+  const togglePushEvent = (eventType: string, enabled: boolean) => {
+    optionsMutation.mutate({
+      webpush_events: enabled ? [...pushEvents, eventType] : pushEvents.filter((item) => item !== eventType),
+    })
+  }
+
   const [testEventType, setTestEventType] = useState(LEGACY_NOTIFICATION_EVENTS[0]?.eventType ?? 'ONLINE')
   const [testChannel, setTestChannel] = useState<'mail' | 'ntfy' | 'telegram' | 'webhook'>('mail')
 
@@ -162,6 +182,19 @@ export function NotifySection() {
         </div>
       </div>
 
+      {options ? (
+        <NotificationDelayCard
+          key={`${options.target_id}-${options.delay_seconds}`}
+          value={options.delay_seconds}
+          max={options.max_delay_seconds}
+          busy={optionsMutation.isPending}
+          onSave={(seconds) => optionsMutation.mutate({ delay_seconds: seconds })}
+        />
+      ) : null}
+      {optionsMutation.isError ? (
+        <div className="options_alert danger">{optionsMutation.error.message}</div>
+      ) : null}
+
       <div className="options_card mt-4">
         <div className="card_header">
           <div className="notification_header">
@@ -169,6 +202,7 @@ export function NotifySection() {
           </div>
           <p className="card_subtitle">
             For each event select a provider and enable the channel. Empty provider means channel disabled.
+            Events that begin and end, such as bypass, also notify when they end.
           </p>
         </div>
 
@@ -182,6 +216,7 @@ export function NotifySection() {
                   <th>Ntfy</th>
                   <th>Telegram</th>
                   <th>Webhook</th>
+                  <th title="Devices are registered in System settings, App tab">Browser</th>
                 </tr>
               </thead>
               <tbody>
@@ -251,6 +286,17 @@ export function NotifySection() {
                           (nextConfigId) => webhook.handleConfigChange(eventMeta.eventType, nextConfigId),
                           (enabled) => webhook.handleEnabledChange(eventMeta.eventType, enabled),
                         )}
+                      </td>
+                      <td>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+                          <input
+                            type="checkbox"
+                            checked={pushEvents.includes(eventMeta.eventType)}
+                            disabled={!options || optionsMutation.isPending}
+                            onChange={(event) => togglePushEvent(eventMeta.eventType, event.target.checked)}
+                          />
+                          <span>{pushEvents.includes(eventMeta.eventType) ? 'On' : 'Off'}</span>
+                        </label>
                       </td>
                     </tr>
                   )

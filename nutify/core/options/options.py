@@ -4,21 +4,18 @@ Implements core runtime logic and helpers used by this feature.
 """
 
 import os
-import logging
 import sqlite3
-from datetime import datetime, timedelta
-from ..db.ups import db, data_lock
-from flask import jsonify, send_file, current_app, request, has_app_context
+from datetime import datetime
+from ..db.ups import db
+from flask import current_app, has_app_context
 import shutil
-from pathlib import Path
 import re
-import gzip
+import io
+import zipfile
 from core.settings import LOG_FILE
 from sqlalchemy import func, text
-import logging.handlers
-import json
 from types import SimpleNamespace
-from typing import Dict, List, Optional
+from typing import Dict
 from core.logger import options_logger as logger
 from core.multi_nut.target_scope import resolve_settings_target_id
 
@@ -291,160 +288,34 @@ def vacuum_database():
         logger.error(f"Error vacuuming database: {str(e)}")
         return False
 
-def get_log_files(log_type='all', log_level='all', date_range='all') -> List[Dict]:
-    """Get filtered log files"""
-    try:
-        # Get log directory from settings; if LOG_FILE is just a name without directory, use a fallback directory
-        if LOG_FILE and os.path.dirname(LOG_FILE) != "":
-            log_dir = os.path.dirname(LOG_FILE)
-        else:
-            log_dir = os.path.join(current_app.instance_path, 'logs')
-        
-        # Create logs directory if it doesn't exist
-        os.makedirs(log_dir, exist_ok=True)
-        
-        if not os.path.exists(log_dir):
-            return []
-        
-        # Create default log file if no logs exist
-        if not os.listdir(log_dir):
-            default_log = os.path.join(log_dir, 'system.log')
-            with open(default_log, 'w') as f:
-                f.write(f"Log file created on {datetime.now().isoformat()}\n")
-        
-        log_files = []
-        
-        # Define log file patterns
-        patterns = {
-            'all': r'.*\.log$',
-            'system': r'system.*\.log$',
-            'database': r'database.*\.log$',
-            'ups': r'ups.*\.log$',
-            'energy': r'energy.*\.log$',
-            'web': r'web.*\.log$',
-            'mail': r'mail.*\.log$',
-            'options': r'options.*\.log$',
-            'battery': r'battery.*\.log$',
-            'upsmon': r'upsmon.*\.log$',
-            'socket': r'socket.*\.log$',
-            'voltage': r'voltage.*\.log$',
-            'power': r'power.*\.log$'
-        }
-        
-        pattern = patterns.get(log_type, patterns['all'])
-        
-        # Get all matching log files
-        for file in os.listdir(log_dir):
-            if re.match(pattern, file):
-                file_path = os.path.join(log_dir, file)
-                try:
-                    with open(file_path, 'r') as f:
-                        content = f.read()
-                        
-                    # Filter by log level if specified
-                    if log_level != 'all':
-                        level_pattern = f"\\b{log_level.upper()}\\b"
-                        if not re.search(level_pattern, content, re.I):
-                            continue
-                            
-                    file_stat = os.stat(file_path)
-                    file_date = datetime.fromtimestamp(file_stat.st_mtime)
-                    
-                    # Apply date filter
-                    if date_range != 'all':
-                        now = datetime.now()
-                        if date_range == 'today' and file_date.date() != now.date():
-                            continue
-                        elif date_range == 'week' and (now - file_date).days > 7:
-                            continue
-                        elif date_range == 'month' and (now - file_date).days > 30:
-                            continue
-                    
-                    log_files.append({
-                        'name': file,
-                        'path': file_path,
-                        'size': file_stat.st_size,
-                        'modified': file_date.isoformat(),
-                        'content': content
-                    })
-                except Exception as e:
-                    logger.error(f"Error reading log file {file_path}: {str(e)}")
-                    continue
-        
-        return log_files
-        
-    except Exception as e:
-        logger.error(f"Error getting log files: {str(e)}")
-        return []
 
-def get_log_content(file_path, log_level='all'):
-    """Get filtered content of a log file"""
-    try:
-        level_patterns = {
-            'debug': r'DEBUG',
-            'info': r'INFO',
-            'warning': r'WARNING',
-            'error': r'ERROR'
-        }
-        
-        pattern = level_patterns.get(log_level, r'.*')
-        
-        content = []
-        with open(file_path, 'r') as f:
-            for line in f:
-                if log_level == 'all' or re.search(pattern, line, re.I):
-                    content.append(line.strip())
-        
-        return content
-        
-    except Exception as e:
-        logger.error(f"Error reading log file: {str(e)}")
-        return []
 
-def download_logs(log_type='all', log_level='all', date_range='all'):
-    """Create and return a zip file of filtered logs"""
-    try:
-        # Get log file metadata (without content)
-        log_data = get_filtered_logs(
-            log_type=log_type, 
-            log_level=log_level, 
-            date_range=date_range,
-            return_metadata_only=True
-        )
-        
-        if not log_data or not log_data['files']:
-            return None
-            
-        # Create temporary zip file
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        zip_path = f'/tmp/logs_{timestamp}.zip'
-        
-        with gzip.open(zip_path, 'wb') as zf:
-            for log_file in log_data['files']:
-                file_path = log_file['path']
-                try:
-                    # Read the file content and filter by level if necessary
-                    with open(file_path, 'r') as f:
-                        content = f.read()
-                        
-                    # Filter by log level if specified
-                    if log_level != 'all':
-                        filtered_lines = []
-                        for line in content.splitlines():
-                            if re.search(f"\\b{log_level.upper()}\\b", line, re.I):
-                                filtered_lines.append(line)
-                        content = '\n'.join(filtered_lines)
-                    
-                    zf.write(content.encode())
-                except Exception as e:
-                    logger.error(f"Error adding log file {file_path} to zip: {str(e)}")
-                    continue
-        
-        return zip_path
-        
-    except Exception as e:
-        logger.error(f"Error creating log archive: {str(e)}")
+def create_log_archive(log_type='all', log_level='all', date_range='all'):
+    """Return a zip archive of the filtered logs in memory, or None when there are none."""
+    log_data = get_filtered_logs(
+        log_type=log_type,
+        log_level=log_level,
+        date_range=date_range,
+        return_metadata_only=True
+    )
+    if not log_data or not log_data['files']:
         return None
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+        for log_file in log_data['files']:
+            try:
+                with open(log_file['path'], 'r', encoding='utf-8', errors='replace') as f:
+                    content = f.read()
+            except OSError as e:
+                logger.error(f"Error adding log file {log_file['path']} to zip: {str(e)}")
+                continue
+            if log_level != 'all':
+                level = re.compile(rf"\b{re.escape(log_level)}\b", re.IGNORECASE)
+                content = '\n'.join(line for line in content.splitlines() if level.search(line))
+            zip_file.writestr(log_file['name'], content)
+    archive.seek(0)
+    return archive
 
 def get_system_info():
     """Get system and project information"""
@@ -640,7 +511,6 @@ def get_filtered_logs(log_type: str = 'all', log_level: str = 'all', date_range:
                 
             file_path = file_info['path']
             try:
-                file_lines = []
                 with open(file_path, 'r') as f:
                     for line in f:
                         # Apply log level filter if specified
@@ -704,14 +574,12 @@ def clear_logs(log_type: str) -> tuple[bool, str]:
                         try:
                             with open(log_file, "w") as f:
                                 f.truncate(0)
-                            message = "Logs cleared. Log file is ready to receive new logs."
                         except Exception as e:
                             logger.error(f"Error truncating log file: {str(e)}")
                             return False, str(e)
                     else:
                         try:
                             os.remove(log_file)
-                            message = "Logs removed."
                         except Exception as e:
                             logger.error(f"Error removing log file: {str(e)}")
                             return False, str(e)

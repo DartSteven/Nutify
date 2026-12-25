@@ -4,7 +4,6 @@ Currently, all UI functionality is handled via the options_page.js and the optio
 This file is primarily used to register the blueprint and maintain consistency with the module structure.
 """
 
-from flask import render_template
 from core.logger import system_logger as logger
 
 def register_routes(app):

@@ -106,9 +106,9 @@ function formatLogEntry(line: LogLine): string {
     ? `log-${levelMatch[1].toLowerCase()}`
     : (line.level ? `log-${line.level.toLowerCase()}` : '')
 
-  const timestampMatch = line.content.match(/^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Z+-]\d{2}:?\d{2})?)/)
+  const timestampMatch = line.content.match(/^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:[Z+-]\d{2}:?\d{2})?)/)
   const timestamp = timestampMatch ? timestampMatch[1] : ''
-  const content = timestamp ? line.content.substring(timestamp.length).trim() : line.content
+  const content = timestamp ? line.content.substring(timestamp.length).replace(/^[\s-]+/, '') : line.content
 
   return `<div class="log-line ${levelClass}">
     <span class="log-file">${escapeHtml(line.file)}</span>

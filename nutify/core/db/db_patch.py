@@ -1,6 +1,5 @@
 """Database schema patch helpers used during startup."""
 
-import logging
 from sqlalchemy import inspect, text
 from flask import current_app
 from sqlalchemy.exc import SQLAlchemyError
@@ -117,7 +116,7 @@ def convert_timestamp_column(db, table_name, old_column, new_column, id_column, 
                             text(f"UPDATE {table_name} SET {old_column} = :utc_timestamp WHERE {id_column} = :row_id"),
                             {"utc_timestamp": utc_timestamp, "row_id": row_id}
                         )
-                except ValueError as e:
+                except ValueError:
                     logger.warning(f"⚠️ Invalid timestamp format in {table_name} (ID {row_id}): {timestamp_str}, skipping")
                     continue
             
@@ -179,7 +178,7 @@ def transfer_and_drop_column(db, table_name, old_column, new_column, id_column, 
                             text(f"UPDATE {table_name} SET {new_column} = :utc_timestamp WHERE {id_column} = :row_id"),
                             {"utc_timestamp": utc_timestamp, "row_id": row_id}
                         )
-                except ValueError as e:
+                except ValueError:
                     logger.warning(f"⚠️ Invalid timestamp format in {table_name} (ID {row_id}): {timestamp_str}, skipping")
                     continue
             

@@ -47,7 +47,6 @@ def get_encryption_key():
         if logger:
             logger.debug(f"Could not get SECRET_KEY from current_app for Telegram: {exc}")
 
-    global SECRET_KEY
     if not SECRET_KEY:
         if logger:
             logger.error("SECRET_KEY is not set for Telegram data encryption")

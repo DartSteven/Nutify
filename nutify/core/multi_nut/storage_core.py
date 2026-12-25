@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, text
 from core.db.nut_parser import get_nut_mode, get_ups_connection_params
 from core.db.ups import db
 from core.logger import system_logger as logger
+from core.settings.feature_store import stage_target_deletion
 from core.settings import DB_URI, INSTANCE_PATH, UPSC_BIN, get_workspace_monitoring_profile as get_workspace_profile_setting
 
 PROFILE_SINGLE = 'single'
@@ -74,7 +75,7 @@ def normalize_shard_granularity(value: Optional[str]) -> str:
 def normalize_notify_scope(value: Optional[str]) -> str:
     """Normalize per-target notification routing scope."""
     normalized = str(value or '').strip().lower()
-    if normalized in {'global', 'mail', 'ntfy', 'telegram', 'webhook', 'none'}:
+    if normalized in {'global', 'mail', 'ntfy', 'telegram', 'webhook', 'webpush', 'none'}:
         return normalized
     return 'global'
 
@@ -191,20 +192,30 @@ def models():
     return model_space.UPSMonitorTarget, model_space.UPSMonitorPolicy, model_space.UPSMonitorData
 
 
+_fallback_engine = None
+_location_columns_ensured = False
+
+
 def _resolve_sql_engine():
     """Resolve usable SQL engine both inside and outside Flask app context."""
+    global _fallback_engine
     try:
-        return db.engine, False
+        return db.engine
     except Exception:
-        return create_engine(DB_URI), True
+        # Outside an app context: reuse one engine rather than building (and
+        # re-reading the schema with) a fresh one on every call.
+        if _fallback_engine is None:
+            _fallback_engine = create_engine(DB_URI)
+        return _fallback_engine
 
 
 def ensure_target_location_columns():
     """Ensure optional target location columns exist for compatibility."""
-    engine = None
-    dispose_engine = False
+    global _location_columns_ensured
+    if _location_columns_ensured:
+        return
     try:
-        engine, dispose_engine = _resolve_sql_engine()
+        engine = _resolve_sql_engine()
 
         with engine.begin() as conn:
             existing_tables = {
@@ -281,34 +292,15 @@ def ensure_target_location_columns():
                         "ADD COLUMN location_longitude FLOAT"
                     )
                 )
+        _location_columns_ensured = True
     except Exception as exc:
         logger.debug(f"Could not ensure location columns on ups_monitor_targets: {exc}")
-    finally:
-        if dispose_engine and engine is not None:
-            try:
-                engine.dispose()
-            except Exception:
-                pass
-
-
-
-def make_default_target_name(base_name: str, existing_names: set[str]) -> str:
-    """Create unique target name."""
-    candidate = base_name
-    index = 2
-    while candidate in existing_names:
-        candidate = f"{base_name} {index}"
-        index += 1
-    return candidate
-
 
 
 def default_polling_interval() -> int:
     """Read fallback polling interval from VariableConfig."""
-    engine = None
-    dispose_engine = False
     try:
-        engine, dispose_engine = _resolve_sql_engine()
+        engine = _resolve_sql_engine()
 
         with engine.connect() as conn:
             existing_tables = {
@@ -347,12 +339,6 @@ def default_polling_interval() -> int:
                 return coerce_int(global_row[0], 1, 1, 60)
     except Exception as exc:
         logger.debug(f"Could not read default polling interval from VariableConfig: {exc}")
-    finally:
-        if dispose_engine and engine is not None:
-            try:
-                engine.dispose()
-            except Exception:
-                pass
     return 1
 
 
@@ -666,6 +652,20 @@ def set_primary_target(target_id: int) -> Dict[str, object]:
 
 
 
+def _forget_target_state(target_id: int) -> None:
+    """Clear everything kept in memory for a deleted target."""
+    # Local imports avoid circular dependencies with modules that use this one.
+    from core.energy.comparisons import forget_comparisons
+    from core.overview.builder import forget_overview
+
+    from .live_variables import forget_variables
+    from .power_events import forget_power_state
+    from .status_events import forget_status_events
+
+    for forget in (forget_variables, forget_power_state, forget_status_events, forget_comparisons, forget_overview):
+        forget(target_id)
+
+
 def delete_target(target_id: int) -> Dict[str, object]:
     """Delete a target and its stored data."""
     target, _ = get_target_with_policy(target_id)
@@ -677,11 +677,16 @@ def delete_target(target_id: int) -> Dict[str, object]:
     deleted_target_id = target.id
 
     Target, Policy, Data = models()
+    Rollup = getattr(db.ModelClasses, 'UPSMonitorRollup', None)
+    stage_target_deletion(target.id)
+    if Rollup is not None:
+        Rollup.query.filter_by(target_id=target.id).delete(synchronize_session=False)
     Policy.query.filter_by(target_id=target.id).delete(synchronize_session=False)
     Data.query.filter_by(target_id=target.id).delete(synchronize_session=False)
     Target.query.filter_by(id=target.id).delete(synchronize_session=False)
     db.session.commit()
 
+    _forget_target_state(deleted_target_id)
     return {'success': True, 'deleted_target_id': deleted_target_id}
 
 

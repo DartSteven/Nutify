@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { io } from 'socket.io-client'
 
+import { showAlert } from '../../i18n/translate'
 import { withTarget } from '../../lib/api/client'
 import { getVariableConfig } from '../../lib/api/settings'
 import { useAppStore } from '../../store/appStore'
@@ -18,6 +19,8 @@ type UpsVariable = {
   description: string
   type: string
   max_length: string
+  options: string[]
+  ranges: { min: number; max: number }[]
 }
 
 type VariableHistoryEntry = {
@@ -56,6 +59,11 @@ function normalizeVariables(payload: unknown): UpsVariable[] {
         description: String(row.description ?? ''),
         type: String(row.type ?? ''),
         max_length: String(row.max_length ?? ''),
+        options: asArray(row.options).map(String),
+        ranges: asArray(row.ranges).map((range) => {
+          const limits = asRecord(range)
+          return { min: Number(limits.min), max: Number(limits.max) }
+        }),
       }
     })
     .filter((item): item is UpsVariable => item !== null)
@@ -247,7 +255,7 @@ export function UpsRwPage() {
       await refreshAll()
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Error during saving'
-      window.alert(`Error: ${message}`)
+      showAlert(`Error: ${message}`)
     }
   }
 
@@ -268,7 +276,7 @@ export function UpsRwPage() {
       setClearModalOpen(false)
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Error clearing history'
-      window.alert(`Error: ${message}`)
+      showAlert(`Error: ${message}`)
     }
   }
 
@@ -415,7 +423,21 @@ export function UpsRwPage() {
                 </div>
                 <div className="form-group">
                   <label htmlFor="newValue">New Value:</label>
-                  <input id="newValue" type="text" required value={newValue} onChange={(event) => setNewValue(event.target.value)} />
+                  {selectedVariable && selectedVariable.options.length > 0 ? (
+                    <select id="newValue" required value={newValue} onChange={(event) => setNewValue(event.target.value)}>
+                      {selectedVariable.options.includes(newValue) ? null : <option value={newValue}>{newValue || 'Select a value'}</option>}
+                      {selectedVariable.options.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input id="newValue" type="text" required value={newValue} onChange={(event) => setNewValue(event.target.value)} />
+                  )}
+                  {selectedVariable && selectedVariable.ranges.length > 0 ? (
+                    <small>Allowed range: {selectedVariable.ranges.map((range) => `${range.min} to ${range.max}`).join(', ')}</small>
+                  ) : null}
                 </div>
               </form>
             </div>

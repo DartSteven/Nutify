@@ -5,9 +5,7 @@ Implements core runtime logic and helpers used by this feature.
 
 from datetime import datetime, timedelta
 from core.logger import power_logger as logger
-from core.db.ups import (
-    db, get_ups_data, get_historical_data, get_supported_value, get_ups_model
-)
+from core.db.ups import get_ups_model
 from sqlalchemy import func
 import pytz
 from flask import current_app
@@ -21,8 +19,6 @@ POTENTIAL_POWER_METRICS = [
     'ups_power',                # UPS measured power in watts
     'ups_realpower',           # UPS real power consumption
     'ups_realpower_nominal',   # UPS nominal real power
-    'ups_realpower_hrs',       # UPS real power hours
-    'ups_realpower_days',      # UPS real power days
     'ups_load',                # UPS load percentage
     'ups_efficiency',          # UPS efficiency
     'ups_power_nominal',       # UPS nominal power
@@ -173,12 +169,12 @@ def get_power_stats(period='day', from_time=None, to_time=None, selected_date=No
         # Calculate stats for each metric
         for metric in available_metrics.keys():
             if metric == 'ups_realpower':
-                # Calculate total energy using ups_realpower_hrs
+                # One sample is stored every minute, so 60 samples of 1 W are 1 Wh
                 total_energy_query = model.query.filter(
                     model.timestamp_utc >= start_time,
                     model.timestamp_utc <= end_time,
-                    model.ups_realpower_hrs.isnot(None)
-                ).with_entities(func.sum(model.ups_realpower_hrs))
+                    model.ups_realpower.isnot(None)
+                ).with_entities(func.sum(model.ups_realpower) / 60.0)
                 
                 total_energy = total_energy_query.scalar()
                 logger.debug(f"Total energy query result: {total_energy}")
@@ -398,34 +394,3 @@ def get_power_history(period='day', from_date=None, to_date=None, selected_date=
             'ups_realpower': [],
             'input_voltage': []
         }
-
-def format_ups_status(status):
-    """
-    Format UPS status codes into human-readable text.
-    
-    Args:
-        status (str): UPS status code (e.g., 'OL', 'OB', 'LB')
-        
-    Returns:
-        str: Human-readable status text
-    """
-    if not status:
-        return 'Unknown'
-    
-    states = {
-        'OL': 'Online',
-        'OB': 'On Battery',
-        'LB': 'Low Battery',
-        'HB': 'High Battery',
-        'RB': 'Replace Battery',
-        'CHRG': 'Charging',
-        'DISCHRG': 'Discharging',
-        'BYPASS': 'Bypass Mode',
-        'CAL': 'Calibration',
-        'OFF': 'Offline',
-        'OVER': 'Overloaded',
-        'TRIM': 'Trimming Voltage',
-        'BOOST': 'Boosting Voltage'
-    }
-    
-    return ' + '.join([states.get(s, s) for s in status.split()]) 

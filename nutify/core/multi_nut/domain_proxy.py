@@ -19,6 +19,7 @@ from core.options.operations_runtime import (
     compute_energy_wh,
     compute_realpower_watts,
 )
+from core.options.tariff import Tariff, load_tariff
 
 from .active_target import get_request_or_active_target_id
 from .analytics import get_powerflow_settings
@@ -186,30 +187,6 @@ def get_latest_metrics(target_id: int) -> Tuple[Dict[str, object], Dict[str, obj
                 metrics.pop(key, None)
 
     return target.to_dict(), latest, metrics
-
-
-def build_target_header_data(target_id: int) -> Dict[str, object]:
-    """Build lightweight data map used by page templates/header."""
-    target, _, metrics = get_latest_metrics(target_id)
-    if not target:
-        return {}
-
-    return {
-        'device_model': metrics.get('device_model') or target.get('name') or target.get('ups_name') or 'UPS',
-        'device_serial': metrics.get('device_serial') or 'Unknown',
-        'device_mfr': metrics.get('device_mfr') or 'Unknown',
-        'ups_status': metrics.get('ups_status') or 'UNKNOWN',
-        'battery_charge': _safe_float(metrics.get('battery_charge'), 0.0),
-        'battery_runtime': _safe_float(metrics.get('battery_runtime'), 0.0),
-        'battery_voltage': _safe_float(metrics.get('battery_voltage'), 0.0),
-        'ups_load': _safe_float(metrics.get('ups_load'), 0.0),
-        'ups_realpower': _safe_float(metrics.get('ups_realpower'), 0.0),
-        'ups_realpower_nominal': _safe_float(metrics.get('ups_realpower_nominal'), _default_nominal_power()),
-        'input_voltage': _safe_float(metrics.get('input_voltage'), 0.0),
-        'input_transfer_low': _safe_float(metrics.get('input_transfer_low'), 0.0),
-        'input_transfer_high': _safe_float(metrics.get('input_transfer_high'), 0.0),
-        'input_sensitivity': metrics.get('input_sensitivity') or '',
-    }
 
 
 def _parse_iso_datetime(value: Optional[str], tz) -> Optional[datetime]:
@@ -591,6 +568,7 @@ def build_energy_payload(
     """Build `/api/energy/data` compatible payload from target snapshots."""
     effective_tz = _resolve_target_timezone(target_id, tz)
     currency, price_per_kwh, co2_factor = get_powerflow_settings(target_id=target_id)
+    tariff = load_tariff(target_id, price_per_kwh)
     nominal_default = _default_nominal_power()
 
     start_local, end_local = _normalize_period_window(
@@ -644,6 +622,7 @@ def build_energy_payload(
         }
 
     total_energy_wh = 0.0
+    total_cost = 0.0
     loads: List[float] = []
     distribution = {'morning': 0.0, 'afternoon': 0.0, 'evening': 0.0, 'night': 0.0}
     previous_ts = None
@@ -661,21 +640,28 @@ def build_energy_payload(
             duration_h = min(sample_count / 60.0, 1.0 if rollup_granularity == 'hour' else 1 / 60.0)
             energy_part = compute_energy_wh(power, duration_h, target_id=target_id)
             total_energy_wh += energy_part
-            cost_part = compute_cost(energy_part, price_per_kwh, target_id=target_id)
-            _distribute_cost(ts.astimezone(effective_tz), cost_part, distribution)
+            local_ts = ts.astimezone(effective_tz)
+            bucket_end = local_ts + timedelta(minutes=60 if rollup_granularity == 'hour' else 1)
+            price = tariff.average_price(local_ts, bucket_end)
+            cost_part = compute_cost(energy_part, price, target_id=target_id)
+            total_cost += cost_part
+            _distribute_cost(local_ts, cost_part, distribution)
         elif previous_ts is not None and previous_power is not None:
             delta_h = (ts - previous_ts).total_seconds() / 3600.0
             if delta_h > 0:
                 delta_h = min(delta_h, 1 / 3)
                 energy_part = compute_energy_wh(previous_power, delta_h, target_id=target_id)
                 total_energy_wh += energy_part
-                cost_part = compute_cost(energy_part, price_per_kwh, target_id=target_id)
-                _distribute_cost(previous_ts.astimezone(effective_tz), cost_part, distribution)
+                local_ts = previous_ts.astimezone(effective_tz)
+                cost_part = compute_cost(energy_part, tariff.price_at(local_ts), target_id=target_id)
+                total_cost += cost_part
+                _distribute_cost(local_ts, cost_part, distribution)
 
         previous_ts = ts
         previous_power = power
 
-    total_cost = compute_cost(total_energy_wh, price_per_kwh, target_id=target_id)
+    if not tariff.active:
+        total_cost = compute_cost(total_energy_wh, price_per_kwh, target_id=target_id)
     co2_kg = compute_co2_kg(total_energy_wh, co2_factor, target_id=target_id)
     avg_load = (sum(loads) / len(loads)) if loads else 0.0
     peak_load = max(loads) if loads else 0.0
@@ -786,16 +772,27 @@ def _bucket_title(bucket_start: datetime, level: str, next_level: Optional[str])
     return ''
 
 
+def _add_to_bucket(
+    aggregated: Dict[datetime, Tuple[float, float]],
+    bucket: datetime,
+    cost: float,
+    energy_wh: float,
+) -> None:
+    previous_cost, previous_energy = aggregated.get(bucket, (0.0, 0.0))
+    aggregated[bucket] = (previous_cost + cost, previous_energy + energy_wh)
+
+
 def _aggregate_energy_cost(
     rows: List[Dict[str, object]],
     *,
     target_id: int,
     level: str,
     timezone_obj,
-    price_per_kwh: float,
+    tariff: Tariff,
     nominal_default: float,
-) -> Dict[datetime, float]:
-    aggregated: Dict[datetime, float] = {}
+) -> Dict[datetime, Tuple[float, float]]:
+    """Return cost and energy (Wh) per bucket."""
+    aggregated: Dict[datetime, Tuple[float, float]] = {}
     previous_ts: Optional[datetime] = None
     previous_power: Optional[float] = None
 
@@ -807,20 +804,20 @@ def _aggregate_energy_cost(
             if delta_h > 0:
                 delta_h = min(delta_h, 1.0 / 3.0)
                 energy_wh = compute_energy_wh(previous_power, delta_h, target_id=target_id)
-                cost = max(0.0, compute_cost(energy_wh, price_per_kwh, target_id=target_id))
                 local_ts = previous_ts.astimezone(timezone_obj)
-                bucket = _bucket_start_local(local_ts, level)
-                aggregated[bucket] = aggregated.get(bucket, 0.0) + cost
+                cost = compute_cost(energy_wh, tariff.price_at(local_ts), target_id=target_id)
+                _add_to_bucket(aggregated, _bucket_start_local(local_ts, level), cost, energy_wh)
         previous_ts = timestamp_utc
         previous_power = power
 
     return aggregated
 
 
-def _resolve_energy_rollup_source_level(level: str) -> Optional[str]:
+def _resolve_energy_rollup_source_level(level: str, tariff: Tariff) -> Optional[str]:
     normalized_level = _normalize_energy_level(level, fallback='hour')
     if normalized_level == 'month':
-        return 'day'
+        # Daily averages would hide how much energy was used in each price period.
+        return 'hour' if tariff.active else 'day'
     if normalized_level == 'day':
         return 'hour'
     if normalized_level == 'hour':
@@ -835,10 +832,11 @@ def _aggregate_energy_cost_from_rollups(
     source_level: str,
     group_level: str,
     timezone_obj,
-    price_per_kwh: float,
+    tariff: Tariff,
     nominal_default: float,
-) -> Dict[datetime, float]:
-    aggregated: Dict[datetime, float] = {}
+) -> Dict[datetime, Tuple[float, float]]:
+    """Return cost and energy (Wh) per bucket."""
+    aggregated: Dict[datetime, Tuple[float, float]] = {}
     source_level = _normalize_energy_level(source_level, fallback='hour')
     group_level = _normalize_energy_level(group_level, fallback='hour')
 
@@ -858,16 +856,16 @@ def _aggregate_energy_cost_from_rollups(
 
         power = _compute_power_watts(row, nominal_default=nominal_default, target_id=target_id)
         energy_wh = compute_energy_wh(power, duration_hours, target_id=target_id)
-        cost = max(0.0, compute_cost(energy_wh, price_per_kwh, target_id=target_id))
-        group_bucket = _bucket_start_local(local_start, group_level)
-        aggregated[group_bucket] = aggregated.get(group_bucket, 0.0) + cost
+        price = tariff.average_price(local_start, local_end)
+        cost = compute_cost(energy_wh, price, target_id=target_id)
+        _add_to_bucket(aggregated, _bucket_start_local(local_start, group_level), cost, energy_wh)
 
     return aggregated
 
 
 def _build_energy_bucket_series(
     *,
-    aggregated_cost: Dict[datetime, float],
+    aggregated_cost: Dict[datetime, Tuple[float, float]],
     start_local: datetime,
     end_local: datetime,
     level: str,
@@ -880,11 +878,12 @@ def _build_energy_bucket_series(
             bucket_end = end_local
         window_start = bucket_start if bucket_start >= start_local else start_local
 
-        value = round(aggregated_cost.get(bucket_start, 0.0), 6)
+        cost, energy_wh = aggregated_cost.get(bucket_start, (0.0, 0.0))
         series.append(
             {
                 'x': int(bucket_start.astimezone(pytz.UTC).timestamp() * 1000),
-                'y': value,
+                'y': round(cost, 6),
+                'energy_wh': round(energy_wh, 4),
                 'from_iso': _utc_iso(window_start),
                 'to_iso': _utc_iso(bucket_end),
                 'level': level,
@@ -906,7 +905,7 @@ def build_energy_cost_series(
 ) -> List[Dict[str, float]]:
     """Build cost trend series with adaptive bucket metadata for drilldown."""
     effective_tz = _resolve_target_timezone(target_id, tz)
-    _, price_per_kwh, _ = get_powerflow_settings(target_id=target_id)
+    tariff = load_tariff(target_id, get_powerflow_settings(target_id=target_id)[1])
     nominal_default = _default_nominal_power()
     start_local, end_local = _normalize_period_window(
         tz=effective_tz,
@@ -917,11 +916,11 @@ def build_energy_cost_series(
         selected_day=selected_day,
     )
     level = _resolve_energy_level(period, start_local, end_local)
-    aggregated_cost: Dict[datetime, float]
+    aggregated_cost: Dict[datetime, Tuple[float, float]]
     normalized_period = str(period or '').strip().lower()
     use_rollups = normalized_period in {'range', 'today', 'day'} and level in {'month', 'day', 'hour'}
     if use_rollups:
-        source_level = _resolve_energy_rollup_source_level(level)
+        source_level = _resolve_energy_rollup_source_level(level, tariff)
         rollup_rows: List[Dict[str, object]] = []
         if source_level:
             rollup_rows = _load_rollup_rows_for_window(
@@ -938,7 +937,7 @@ def build_energy_cost_series(
                 source_level=source_level or 'hour',
                 group_level=level,
                 timezone_obj=effective_tz,
-                price_per_kwh=price_per_kwh,
+                tariff=tariff,
                 nominal_default=nominal_default,
             )
         else:
@@ -953,7 +952,7 @@ def build_energy_cost_series(
                 target_id=target_id,
                 level=level,
                 timezone_obj=effective_tz,
-                price_per_kwh=price_per_kwh,
+                tariff=tariff,
                 nominal_default=nominal_default,
             )
     else:
@@ -968,7 +967,7 @@ def build_energy_cost_series(
             target_id=target_id,
             level=level,
             timezone_obj=effective_tz,
-            price_per_kwh=price_per_kwh,
+            tariff=tariff,
             nominal_default=nominal_default,
         )
     return _build_energy_bucket_series(
@@ -987,11 +986,11 @@ def build_energy_detailed_series(target_id: int, tz, from_iso: str, to_iso: str,
     if not from_dt or not to_dt or from_dt >= to_dt:
         return []
 
-    _, price_per_kwh, _ = get_powerflow_settings(target_id=target_id)
+    tariff = load_tariff(target_id, get_powerflow_settings(target_id=target_id)[1])
     nominal_default = _default_nominal_power()
     level = _normalize_energy_level(detail_type, fallback='hour')
-    aggregated_cost: Dict[datetime, float]
-    source_level = _resolve_energy_rollup_source_level(level)
+    aggregated_cost: Dict[datetime, Tuple[float, float]]
+    source_level = _resolve_energy_rollup_source_level(level, tariff)
     if source_level:
         rollup_rows = _load_rollup_rows_for_window(
             target_id=target_id,
@@ -1010,7 +1009,7 @@ def build_energy_detailed_series(target_id: int, tz, from_iso: str, to_iso: str,
             source_level=source_level or 'hour',
             group_level=level,
             timezone_obj=effective_tz,
-            price_per_kwh=price_per_kwh,
+            tariff=tariff,
             nominal_default=nominal_default,
         )
     else:
@@ -1025,7 +1024,7 @@ def build_energy_detailed_series(target_id: int, tz, from_iso: str, to_iso: str,
             target_id=target_id,
             level=level,
             timezone_obj=effective_tz,
-            price_per_kwh=price_per_kwh,
+            tariff=tariff,
             nominal_default=nominal_default,
         )
     return _build_energy_bucket_series(

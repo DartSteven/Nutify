@@ -1,6 +1,7 @@
 """Unified notification card model and channel renderers."""
 
-from .cards import build_notification_card, normalize_event_code
+from .cards import build_notification_card
+from .event_types import NOTIFICATION_EVENT_TYPES, normalize_event_code, setting_event_type
 from .graphics import render_notification_card_png
 from .metrics import fill_missing_target_metrics, normalize_notification_metrics
 from .renderers import (
@@ -17,7 +18,9 @@ from .renderers import (
 
 __all__ = [
     'build_notification_card',
+    'NOTIFICATION_EVENT_TYPES',
     'normalize_event_code',
+    'setting_event_type',
     'render_notification_card_png',
     'fill_missing_target_metrics',
     'normalize_notification_metrics',

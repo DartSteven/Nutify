@@ -36,6 +36,8 @@ from core.db.orm.orm_ups_monitor_variable_mappings import (
     init_model as init_ups_monitor_variable_mapping_model,
 )
 from core.db.orm.orm_ups_opt_script_actions import ScriptAction, init_model as init_script_action_model
+from core.db.orm.orm_feature_settings import FeatureSetting, init_model as init_feature_setting_model
+from core.db.orm.orm_webpush_subscription import WebPushSubscription, init_model as init_webpush_subscription_model
 
 
 # Dictionary to store initialized models
@@ -52,7 +54,6 @@ def init_models(db_instance, timezone_getter=None):
     Returns:
         dict: Dictionary of initialized model classes
     """
-    global _models
     
     # Create the base class for all models
     class Base(db_instance.Model):
@@ -173,6 +174,14 @@ def init_models(db_instance, timezone_getter=None):
         Base,
         database_logger
     )
+    _models['FeatureSetting'] = init_feature_setting_model(
+        Base,
+        database_logger
+    )
+    _models['WebPushSubscription'] = init_webpush_subscription_model(
+        Base,
+        database_logger
+    )
     
     # NUTConfig model has been removed as it's no longer used
     # Configuration is now managed through NUT configuration files
@@ -207,6 +216,8 @@ __all__ = [
     'UPSMonitorTargetProfile',
     'UPSMonitorVariableMapping',
     'ScriptAction',
+    'FeatureSetting',
+    'WebPushSubscription',
     # Removed NUTConfig as it's no longer used
     # Removed UPSStaticData and UPSDynamicData from exports
 ]

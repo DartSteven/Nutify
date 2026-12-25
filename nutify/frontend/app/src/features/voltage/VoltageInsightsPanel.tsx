@@ -175,7 +175,7 @@ export function VoltageInsightsPanel({
   const rangeGaugeOptions = {
     chart: {
       type: 'radialBar',
-      height: 220,
+      height: '100%',
       sparkline: { enabled: true },
     },
     labels: ['Range Use'],
@@ -218,7 +218,7 @@ export function VoltageInsightsPanel({
   const deviationOptions = {
     chart: {
       type: 'area',
-      height: 230,
+      height: '100%',
       animations: { enabled: true },
       toolbar: { show: false },
     },
@@ -227,7 +227,7 @@ export function VoltageInsightsPanel({
     },
     colors: ['#38bdf8'],
     stroke: {
-      curve: 'smooth',
+      curve: 'straight',
       width: 2,
     },
     fill: {
@@ -264,7 +264,7 @@ export function VoltageInsightsPanel({
   const deltaOptions = {
     chart: {
       type: 'line',
-      height: 230,
+      height: '100%',
       animations: { enabled: true },
       toolbar: { show: false },
     },
@@ -273,7 +273,7 @@ export function VoltageInsightsPanel({
     },
     colors: ['#a78bfa'],
     stroke: {
-      curve: 'smooth',
+      curve: 'straight',
       width: 2,
     },
     xaxis: {
@@ -301,7 +301,7 @@ export function VoltageInsightsPanel({
   const occupancyOptions = {
     chart: {
       type: 'donut',
-      height: 220,
+      height: '100%',
       toolbar: { show: false },
     },
     labels: ['Below', 'Within', 'Above'],

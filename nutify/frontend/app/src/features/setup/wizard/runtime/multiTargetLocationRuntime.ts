@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { confirmAction } from '../../../../i18n/translate'
 
 export function registerMultiTargetLocationRuntime(ctx) {
   const { elements, state } = ctx
@@ -195,7 +196,7 @@ export function registerMultiTargetLocationRuntime(ctx) {
       const confirmMessage = validationUnavailable
         ? 'Location validation service is currently unavailable. Do you want to save this target anyway?'
         : `Location "${payload.location || 'provided address'}" was not found. Do you want to save this target anyway?`
-      const shouldContinue = window.confirm(confirmMessage)
+      const shouldContinue = confirmAction(confirmMessage)
       if (!shouldContinue) {
         return { confirmed: false, found: false, validationUnavailable, target }
       }
@@ -215,7 +216,7 @@ export function registerMultiTargetLocationRuntime(ctx) {
           target: { ...target, location_latitude: null, location_longitude: null },
         }
       }
-      const shouldContinue = window.confirm(`Unable to validate location right now (${message}). Do you want to save this target anyway?`)
+      const shouldContinue = confirmAction(`Unable to validate location right now (${message}). Do you want to save this target anyway?`)
       if (!shouldContinue) {
         return { confirmed: false, found: false, validationUnavailable: true, target }
       }

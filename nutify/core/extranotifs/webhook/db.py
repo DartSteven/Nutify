@@ -6,27 +6,8 @@ import json
 
 from core.extranotifs.webhook import get_webhook_model as get_webhook_model_from_init
 from core.logger import webhook_logger as logger
-from core.notifications import normalize_render_mode
+from core.notifications import NOTIFICATION_EVENT_TYPES, normalize_render_mode, setting_event_type
 from core.multi_nut.target_scope import resolve_settings_target_id
-
-_EVENT_TYPES = [
-    'ONLINE',
-    'ONBATT',
-    'LOWBATT',
-    'COMMOK',
-    'COMMBAD',
-    'SHUTDOWN',
-    'REPLBATT',
-    'NOCOMM',
-    'NOPARENT',
-]
-
-
-def _normalize_event_type(value) -> str:
-    event_type = str(value or '').strip().upper()
-    if event_type == 'FSD':
-        return 'SHUTDOWN'
-    return event_type
 
 
 def get_webhook_model():
@@ -134,21 +115,6 @@ def get_config_by_id(config_id, target_id=None, include_secrets=False):
         return _config_to_dict(config, include_secrets=include_secrets) if config else None
     except Exception as exc:
         logger.error(f"Error fetching webhook configuration {config_id}: {exc}")
-        return None
-
-
-def get_default_config(target_id=None, include_secrets=False):
-    """Return default global webhook configuration."""
-    try:
-        model = get_webhook_model()
-        if not model:
-            logger.error("WebhookConfig model not available")
-            return None
-
-        config = _global_query(model).filter_by(is_default=True).first() or _global_query(model).order_by(model.id.asc()).first()
-        return _config_to_dict(config, include_secrets=include_secrets) if config else None
-    except Exception as exc:
-        logger.error(f"Error fetching default webhook configuration: {exc}")
         return None
 
 
@@ -312,11 +278,11 @@ def save_notification_setting(setting_data, target_id=None):
         if not model or not notification_model:
             return {"success": False, "message": "Notification models not available"}
 
-        event_type = _normalize_event_type(setting_data.get('event_type'))
+        event_type = setting_event_type(setting_data.get('event_type'))
         enabled = bool(setting_data.get('enabled', False))
         config_id = setting_data.get('config_id')
 
-        if event_type not in _EVENT_TYPES:
+        if event_type not in NOTIFICATION_EVENT_TYPES:
             return {"success": False, "message": f"Unsupported event type: {event_type}"}
 
         selected_id = None
@@ -387,7 +353,7 @@ def get_notification_settings(target_id=None):
                 pass
 
         settings = {}
-        for event_type in _EVENT_TYPES:
+        for event_type in NOTIFICATION_EVENT_TYPES:
             row = rows.get(event_type)
             enabled = bool(getattr(row, 'webhook_enabled', False)) if row else False
             config_id = getattr(row, 'id_webhook', None) if row else None
@@ -410,7 +376,7 @@ def get_enabled_configs_for_event(event_type, target_id=None):
             logger.error("WebhookConfig model not available")
             return []
 
-        event_key = _normalize_event_type(event_type)
+        event_key = setting_event_type(event_type)
         settings = get_notification_settings(target_id=target_id)
         event_setting = settings.get(event_key, {})
         config_id = event_setting.get('config_id')

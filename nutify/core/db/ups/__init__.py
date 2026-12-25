@@ -14,31 +14,15 @@ logger.info("💾 Initializing UPS database module")
 db = SQLAlchemy()
 
 # Import core components from submodules
-from core.db.ups.errors import (
-    UPSError, UPSConnectionError, UPSCommandError, UPSDataError
-)
-from core.db.ups.utils import (
-    UPSData, configure_ups, get_supported_value, 
-    calculate_realpower, data_lock, ups_lock
-)
-from core.db.ups.data import (
-    get_available_variables, get_ups_data, get_historical_data,
-    calculate_daily_power, get_hourly_power
-)
-from core.db.ups.cache import (
-    UPSDataCache, save_ups_data, ups_data_cache, websocket, init_websocket
-)
+from core.db.ups.utils import UPSData, configure_ups, calculate_realpower, data_lock, ups_lock
+from core.db.ups.data import get_ups_data
+from core.db.ups.cache import websocket, init_websocket
 from core.db.ups.models import (
     STATIC_FIELDS, DYNAMIC_FIELDS
 )
-from core.db.ups.unified_access import (
-    is_static_field, get_available_ups_variables, create_static_model,
-    create_dynamic_model, initialize_static_data, initialize_static_data_if_needed,
-    insert_initial_dynamic_data, get_ups_model, get_static_model,
-)
+from core.db.ups.unified_access import create_static_model, get_ups_model, get_static_model
 
 # Import event handling functions
-from core.events.handlers import get_event_type, handle_ups_event
 
 # Create a SocketIO instance for UPS events
 socketio = SocketIO()
@@ -134,21 +118,6 @@ def register_models_from_modelclasses(model_classes):
         'UPSMonitorVariableMapping': UPSMonitorVariableMapping,
     }
 
-def register_report_schedule(report_schedule_model):
-    """
-    Register the ReportSchedule model after initialization.
-    This is needed if the model wasn't available during db_module initialization.
-    
-    Args:
-        report_schedule_model: The ReportSchedule model class from db.ModelClasses
-        
-    Returns:
-        The registered ReportSchedule model
-    """
-    global ReportSchedule
-    ReportSchedule = report_schedule_model
-    logger.info(f"✅ ReportSchedule model registered: {ReportSchedule}")
-    return ReportSchedule
 
 def register_models_for_scheduler():
     """
@@ -166,35 +135,12 @@ def register_models_for_scheduler():
 # List of modules exported from this package
 __all__ = [
     'db',
-    'UPSError',
-    'UPSConnectionError',
-    'UPSCommandError',
-    'UPSDataError',
     'UPSData',
     'configure_ups',
-    'get_supported_value',
     'calculate_realpower',
-    'get_available_variables',
     'get_ups_data',
-    'get_historical_data',
-    'calculate_daily_power',
-    'get_hourly_power',
-    'UPSDataCache',
-    'save_ups_data',
-    'ups_data_cache',
-    'is_static_field',
-    'get_available_ups_variables',
-    'create_static_model',
-    'create_dynamic_model',
-    'initialize_static_data',
-    'initialize_static_data_if_needed',
-    'insert_initial_dynamic_data',
-    'get_ups_model',
-    'get_static_model',
     'STATIC_FIELDS',
     'DYNAMIC_FIELDS',
-    'get_event_type',
-    'handle_ups_event',
     'socketio',
     'websocket',
     'init_websocket',
@@ -207,8 +153,10 @@ __all__ = [
     'VariableConfig',
     'ReportSchedule',
     'UPSVariable',
+    'create_static_model',
+    'get_ups_model',
+    'get_static_model',
     'register_models_from_modelclasses',
-    'register_report_schedule',
     'register_models_for_scheduler',
     'MailConfig',
     'UPSMonitorTarget',

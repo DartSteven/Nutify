@@ -4,7 +4,7 @@ Stores instance-level metadata only (server name and workspace profile).
 """
 
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Dict, Optional
 
 import pytz
 from sqlalchemy import Boolean, Column, DateTime, Integer, String
@@ -69,35 +69,6 @@ class NutifyMasterControl:
         if not config:
             return PROFILE_SINGLE
         return normalize_monitoring_profile(getattr(config, "monitoring_profile", None))
-
-    @classmethod
-    def is_setup_complete(cls) -> bool:
-        """Return True when at least one configured row exists."""
-        try:
-            return cls.query.filter_by(is_configured=True).count() > 0
-        except Exception:
-            return False
-
-    @classmethod
-    def create_or_update(cls, config_data: Dict[str, Any]) -> "NutifyMasterControl":
-        """Create or update the single canonical row."""
-        session = cls.query.session
-        config = cls.query.order_by(cls.updated_at.desc(), cls.id.desc()).first()
-
-        if config is None:
-            config = cls()
-            session.add(config)
-
-        if "server_name" in config_data:
-            config.server_name = str(config_data.get("server_name") or "Nutify").strip() or "Nutify"
-        if "monitoring_profile" in config_data:
-            config.monitoring_profile = normalize_monitoring_profile(config_data.get("monitoring_profile"))
-        if "is_configured" in config_data:
-            config.is_configured = bool(config_data.get("is_configured"))
-
-        session.commit()
-        return config
-
 
 def init_model(model_base, db_logger=None):
     """Initialize ORM class bound to provided SQLAlchemy base."""

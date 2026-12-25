@@ -8,13 +8,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import {
-  LegacyRealtimeStreamChart,
+  RealtimeStreamChart,
   type RealtimeAxisConfig,
   type RealtimeSeriesConfig,
-} from '../../components/LegacyRealtimeStreamChart'
+} from '../../components/RealtimeStreamChart'
 import { LegacyApexChart } from '../../components/LegacyApexChart'
 import { MetricCard } from '../../components/MetricCard'
 import { PageHeader } from '../../components/PageHeader'
+import { deviceDetailsKey, getDeviceDetails, type DeviceDetails, type TrendGroup } from '../../lib/api/device'
+import { DeviceTrendsPanel } from '../device/DeviceTrendsPanel'
+import { OutletsPanel } from '../device/OutletsPanel'
+import { describeSelfTest, formatDuration } from '../device/deviceFormat'
 import { OutletGroupPowerPanel } from './OutletGroupPowerPanel'
 import {
   PeriodCompactControl,
@@ -35,7 +39,6 @@ import {
 } from '../../lib/utils/chartDateTime'
 import {
   aggregateSeries,
-  asNullableNumber,
   asRecord,
   buildHistoryQuery,
   buildStatsQuery,
@@ -47,6 +50,9 @@ import {
   readRealtimePower,
 } from './powerPageSupport'
 import { extractRealtimeOutletGroups, mergeOutletGroups, parseOutletGroupsPayload } from './outletGroupSupport'
+import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
+import { asNullableNumber } from '../../lib/utils/numbers'
+import { formatMinMax } from '../../lib/utils/amounts'
 
 function parseHasHourData(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') {
@@ -66,15 +72,22 @@ function parseHasHourData(payload: unknown): boolean {
   return false
 }
 
-function notifyRealtimeModeEnforced() {
-  const notifyFn = (window as Window & { notify?: (text: string, level: string, timeout?: number) => void }).notify
-  if (typeof notifyFn === 'function') {
-    notifyFn(
-      'Real Time mode enforced: waiting for 1 hour of data collection. You can switch to other modes from the time range menu.',
-      'warning',
-      5000,
-    )
+const POWER_TREND_GROUPS: TrendGroup[] = ['current', 'frequency', 'power', 'load', 'efficiency']
+
+function describeDeviceStatus(details: DeviceDetails | undefined) {
+  if (!details) {
+    return []
   }
+  const { current, frequency } = details.output
+  const rows = [
+    { label: 'Output Current', value: current === null ? '' : `${current.toFixed(2)} A` },
+    { label: 'Output Frequency', value: frequency === null ? '' : `${frequency.toFixed(1)} Hz` },
+    { label: 'Battery Installed', value: details.battery.install_date.value },
+    { label: 'Battery Condition', value: details.battery.status },
+    { label: 'Last Self-Test', value: describeSelfTest(details) },
+    { label: 'Uptime', value: details.uptime_seconds === null ? '' : formatDuration(details.uptime_seconds) },
+  ]
+  return rows.filter((row) => row.value)
 }
 
 export function PowerPage() {
@@ -250,6 +263,12 @@ export function PowerPage() {
   const inputVoltageStats = stats.input_voltage ?? defaultStats()
 
   const statusValueRaw = isRealtimeMode ? realtimeData.ups_status : metrics.ups_status
+  const { data: deviceDetails } = useQuery({
+    queryKey: deviceDetailsKey(activeTargetId),
+    queryFn: () => getDeviceDetails(activeTargetId),
+    refetchInterval: 15_000,
+  })
+
   const powerStatusRows = useMemo(() => {
     const statusValue =
       statusValueRaw === undefined || statusValueRaw === null || statusValueRaw === ''
@@ -257,11 +276,12 @@ export function PowerPage() {
         : String(statusValueRaw)
     const nominalValue = nominalPower > 0 ? `${nominalPower.toFixed(1)}W` : 'N/A'
     return [
-      { label: 'Status:', value: statusValue },
-      { label: 'Load:', value: `${load.toFixed(1)}%` },
-      { label: 'Nominal Power:', value: nominalValue },
+      { label: 'Status', value: statusValue },
+      { label: 'Load', value: `${load.toFixed(1)}%` },
+      { label: 'Nominal Power', value: nominalValue },
+      ...describeDeviceStatus(deviceDetails),
     ]
-  }, [load, nominalPower, statusValueRaw])
+  }, [deviceDetails, load, nominalPower, statusValueRaw])
 
   const chartSeries = useMemo(() => {
     const realPowerSeries = aggregateSeries(
@@ -273,11 +293,11 @@ export function PowerPage() {
     return [
       { name: 'Real Power', data: realPowerSeries },
       { name: 'Input Voltage', data: inputVoltageSeries },
-    ]
+    ].filter((series) => series.data.length > 0)
   }, [history.inputVoltage, history.realPower])
 
   const chartRange = useMemo(() => {
-    const allPoints = [...chartSeries[0].data, ...chartSeries[1].data]
+    const allPoints = chartSeries.flatMap((series) => series.data)
     if (!allPoints.length) {
       return { min: undefined, max: undefined }
     }
@@ -289,10 +309,10 @@ export function PowerPage() {
 
   const hasPowerChartData = useMemo(
     () =>
-      !isRealtimeMode || chartSeries.some((series) =>
+      chartSeries.some((series) =>
         series.data.some((point) => Number.isFinite(point.x) && Number.isFinite(point.y)),
       ),
-    [chartSeries, isRealtimeMode],
+    [chartSeries],
   )
 
   const chartSpansMultipleDates = useMemo(
@@ -322,10 +342,10 @@ export function PowerPage() {
         },
       },
       stroke: {
-        curve: 'smooth',
-        width: [2, 2],
+        curve: 'straight',
+        width: 2,
       },
-      colors: ['#66DA26', '#FF9800'],
+      colors: chartSeries.map((series) => (series.name === 'Real Power' ? '#66DA26' : '#FF9800')),
       legend: { horizontalAlign: 'center' },
       xaxis: {
         type: 'datetime',
@@ -344,17 +364,20 @@ export function PowerPage() {
       },
       yaxis: [
         {
+          seriesName: 'Real Power',
+          min: 0,
           title: { text: 'Real Power (W)', style: { color: '#66DA26' } },
           labels: { formatter: (value: number) => String(Math.round(value)), style: { colors: '#66DA26' } },
         },
         {
+          seriesName: 'Input Voltage',
           opposite: true,
           title: { text: 'Input Voltage (V)', style: { color: '#FF9800' } },
           labels: { formatter: (value: number) => String(Math.round(value)), style: { colors: '#FF9800' } },
         },
-      ],
+      ].filter((axis) => chartSeries.some((series) => series.name === axis.seriesName)),
     }
-  }, [chartRange.max, chartRange.min, chartSpansMultipleDates, timezone])
+  }, [chartRange.max, chartRange.min, chartSeries, chartSpansMultipleDates, timezone])
 
   const realtimeAxes = useMemo<RealtimeAxisConfig[]>(
     () => [
@@ -425,14 +448,14 @@ export function PowerPage() {
           title="Real Power"
           value={`${realPower.toFixed(1)} W`}
           periodLabel={formatPeriodLabel(period)}
-          detail={`Min ${realPowerStats.min.toFixed(1)}W | Max ${realPowerStats.max.toFixed(1)}W`}
+          detail={formatMinMax(realPowerStats, isRealtimeMode ? realPower : null, 'W')}
           icon="fa-bolt"
         />
         <MetricCard
           title="Input Voltage"
           value={`${inputVoltage.toFixed(1)} V`}
           periodLabel={formatPeriodLabel(period)}
-          detail={`Min ${inputVoltageStats.min.toFixed(1)}V | Max ${inputVoltageStats.max.toFixed(1)}V`}
+          detail={formatMinMax(inputVoltageStats, isRealtimeMode ? inputVoltage : null, 'V')}
           icon="fa-plug-circle-bolt"
         />
         <MetricCard
@@ -448,11 +471,11 @@ export function PowerPage() {
         <article className="chart_card">
           <div className="chart_header">
             <h2>Power Analysis</h2>
-            <p className="chart_subtitle">UPS Power, Real Power and Input Voltage</p>
+            <p className="chart_subtitle">Power and input voltage over time</p>
           </div>
           <div className="chart_container chart_container--lg">
             {isRealtimeMode ? (
-              <LegacyRealtimeStreamChart
+              <RealtimeStreamChart
                 key={`power-realtime-${String(activeTargetId ?? 'single')}`}
                 chartId="powerRealtimeChart"
                 latestData={realtimeData}
@@ -467,6 +490,8 @@ export function PowerPage() {
         </article>
       ) : null}
 
+      <OutletsPanel outlets={deviceDetails?.outlets ?? []} targetId={activeTargetId} />
+
       <OutletGroupPowerPanel
         groups={outletGroups}
         isRealtimeMode={isRealtimeMode}
@@ -475,6 +500,8 @@ export function PowerPage() {
         timezone={timezone}
         activeTargetKey={activeTargetKey}
       />
+
+      <DeviceTrendsPanel groups={POWER_TREND_GROUPS} period={period} timezone={timezone} targetId={activeTargetId} />
     </section>
   )
 }

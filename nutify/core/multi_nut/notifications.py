@@ -23,7 +23,7 @@ from core.notifications import (
 from .storage import normalize_notify_scope
 
 
-SUPPORTED_CHANNELS = ('mail', 'ntfy', 'telegram', 'webhook')
+SUPPORTED_CHANNELS = ('mail', 'ntfy', 'telegram', 'webhook', 'webpush')
 _DEDUPE_EVENT_TYPES = {'COMMBAD', 'COMMOK'}
 _DEDUPE_WINDOW_SECONDS = 5.0
 _recent_event_dispatches: Dict[tuple[int, str], float] = {}
@@ -67,11 +67,15 @@ def _channels_from_scope(scope: str) -> Iterable[str]:
     return SUPPORTED_CHANNELS
 
 
-def _local_now() -> datetime:
+def _local_time(occurred_at: Optional[datetime]) -> datetime:
     tz = getattr(current_app, 'CACHE_TIMEZONE', None) if has_app_context() else None
     if tz is None:
         tz = pytz.UTC
-    return datetime.now(tz)
+    if occurred_at is None:
+        return datetime.now(tz)
+    if occurred_at.tzinfo is None:
+        occurred_at = occurred_at.replace(tzinfo=pytz.UTC)
+    return occurred_at.astimezone(tz)
 
 
 def _resolve_server_name() -> str:
@@ -91,7 +95,13 @@ def _resolve_notification_metrics(target, metrics: Optional[Dict[str, object]]) 
     return fill_missing_target_metrics(target_id, metrics)
 
 
-def _build_unified_card(target, event_type: str, metrics: Optional[Dict[str, object]], reason: str) -> Dict[str, Any]:
+def _build_unified_card(
+    target,
+    event_type: str,
+    metrics: Optional[Dict[str, object]],
+    reason: str,
+    occurred_at: Optional[datetime],
+) -> Dict[str, Any]:
     resolved_metrics = _resolve_notification_metrics(target, metrics)
     return build_notification_card(
         event_type,
@@ -101,7 +111,7 @@ def _build_unified_card(target, event_type: str, metrics: Optional[Dict[str, obj
         target_label=_target_identifier(target),
         metrics=resolved_metrics,
         reason=str(reason or ''),
-        timestamp=_local_now(),
+        timestamp=_local_time(occurred_at),
         notify_flag=str(event_type or '').upper() or None,
     )
 
@@ -112,9 +122,10 @@ def dispatch_target_event_notifications(
     event_type: str,
     metrics: Optional[Dict[str, object]] = None,
     reason: str = '',
+    occurred_at: Optional[datetime] = None,
 ) -> Dict[str, object]:
     """Send one Multi-NUT target event notification honoring policy notify_scope."""
-    unified_card = _build_unified_card(target, event_type, metrics, reason)
+    unified_card = _build_unified_card(target, event_type, metrics, reason, occurred_at)
     normalized_event = str(unified_card.get('type') or normalize_event_code(event_type))
 
     if _should_suppress_duplicate_dispatch(int(target.id), normalized_event):
@@ -149,12 +160,13 @@ def dispatch_target_event_notifications(
 
     if 'mail' in channels:
         try:
-            from core.mail.mail import EmailNotifier
+            from core.mail.mail import EmailNotifier, NotificationSkipped
 
             mail_payload = build_mail_template_data_from_card(unified_card)
             success, message = EmailNotifier.send_notification(normalized_event, mail_payload)
-            result['results']['mail'] = {'success': bool(success), 'message': str(message)}
-            if not success:
+            skipped = isinstance(message, NotificationSkipped)
+            result['results']['mail'] = {'success': bool(success), 'skipped': skipped, 'message': str(message)}
+            if not success and not skipped:
                 result['success'] = False
         except Exception as exc:
             result['results']['mail'] = {'success': False, 'message': str(exc)}
@@ -176,7 +188,7 @@ def dispatch_target_event_notifications(
             ntfy_payload.setdefault('success', success)
             ntfy_payload.setdefault('message', '')
             result['results']['ntfy'] = ntfy_payload
-            if not success:
+            if not success and not ntfy_payload.get('skipped'):
                 result['success'] = False
         except Exception as exc:
             result['results']['ntfy'] = {'success': False, 'message': str(exc)}
@@ -185,25 +197,45 @@ def dispatch_target_event_notifications(
 
     if 'webhook' in channels:
         try:
-            from core.extranotifs.webhook.webhook import send_event_notification as send_webhook_event_notification
+            from core.extranotifs.webhook.webhook import (
+                send_event_notification as send_webhook_event_notification,
+                stored_device_info,
+            )
 
             webhook_result = send_webhook_event_notification(
                 normalized_event,
                 _target_identifier(target),
                 target_id=int(target.id),
-                event_data=build_webhook_event_data_from_card(unified_card),
+                event_data=build_webhook_event_data_from_card(
+                    unified_card,
+                    fallback_ups_info=stored_device_info(int(target.id)),
+                ),
             )
             success = bool(webhook_result.get('success'))
             result['results']['webhook'] = {
                 'success': success,
+                'skipped': bool(webhook_result.get('skipped')),
                 'message': webhook_result.get('message', ''),
             }
-            if not success:
+            if not success and not webhook_result.get('skipped'):
                 result['success'] = False
         except Exception as exc:
             result['results']['webhook'] = {'success': False, 'message': str(exc)}
             result['success'] = False
             logger.warning(f"Multi-NUT webhook notification failed for target {target.id}: {exc}")
+
+    if 'webpush' in channels:
+        try:
+            from core.extranotifs.webpush import send_event_notification as send_webpush_event_notification
+
+            webpush_result = send_webpush_event_notification(normalized_event, int(target.id), unified_card)
+            result['results']['webpush'] = webpush_result
+            if not webpush_result.get('success') and not webpush_result.get('skipped'):
+                result['success'] = False
+        except Exception as exc:
+            result['results']['webpush'] = {'success': False, 'message': str(exc)}
+            result['success'] = False
+            logger.warning(f"Multi-NUT Web Push notification failed for target {target.id}: {exc}")
 
     if 'telegram' in channels:
         try:
@@ -220,7 +252,7 @@ def dispatch_target_event_notifications(
             telegram_payload.setdefault('success', success)
             telegram_payload.setdefault('message', '')
             result['results']['telegram'] = telegram_payload
-            if not success:
+            if not success and not telegram_payload.get('skipped'):
                 result['success'] = False
         except Exception as exc:
             result['results']['telegram'] = {'success': False, 'message': str(exc)}

@@ -141,9 +141,6 @@ def __getattr__(name):
         return _PATH_SETTINGS[name]
     raise AttributeError(f"Module {__name__} has no attribute {name}")
 
-def get_all_path_settings():
-    """Return all path settings as a dictionary"""
-    return _PATH_SETTINGS.copy()
 
 def get_debug_constants_log():
     """
@@ -152,17 +149,13 @@ def get_debug_constants_log():
     """
     logger = logging.getLogger('system')
     logger.debug("🔍 DEBUG - NUT command constants:")
-    logger.debug(f"🔍 DEBUG - UPSDRVCTL_BIN = {UPSDRVCTL_BIN}")
-    logger.debug(f"🔍 DEBUG - UPSD_BIN = {UPSD_BIN}")
-    logger.debug(f"🔍 DEBUG - UPSMON_BIN = {UPSMON_BIN}")
-    logger.debug(f"🔍 DEBUG - NUT_START_DRIVER_CMD = {NUT_START_DRIVER_CMD}")
-    logger.debug(f"🔍 DEBUG - NUT_START_SERVER_CMD = {NUT_START_SERVER_CMD}")
-    logger.debug(f"🔍 DEBUG - NUT_START_MONITOR_CMD = {NUT_START_MONITOR_CMD}")
-    logger.debug(f"🔍 DEBUG - NUT_STOP_DRIVER_CMD = {NUT_STOP_DRIVER_CMD}")
-    logger.debug(f"🔍 DEBUG - NUT_STOP_SERVER_CMD = {NUT_STOP_SERVER_CMD}")
-    logger.debug(f"🔍 DEBUG - NUT_STOP_MONITOR_CMD = {NUT_STOP_MONITOR_CMD}")
-    logger.debug(f"🔍 DEBUG - NUT_SCANNER_CMD = {NUT_SCANNER_CMD}")
-    logger.debug(f"🔍 DEBUG - NUT_DRIVER_DIR = {NUT_DRIVER_DIR}")
+    for name in (
+        'UPSDRVCTL_BIN', 'UPSD_BIN', 'UPSMON_BIN',
+        'NUT_START_DRIVER_CMD', 'NUT_START_SERVER_CMD', 'NUT_START_MONITOR_CMD',
+        'NUT_STOP_DRIVER_CMD', 'NUT_STOP_SERVER_CMD', 'NUT_STOP_MONITOR_CMD',
+        'NUT_SCANNER_CMD', 'NUT_DRIVER_DIR',
+    ):
+        logger.debug(f"🔍 DEBUG - {name} = {_PATH_SETTINGS.get(name)}")
 
 # Call debug logger when module is imported
-get_debug_constants_log() 
+get_debug_constants_log()

@@ -12,7 +12,7 @@ from core.logger import system_logger as logger
 from .settings import DB_URI, LOG_FILE, LOG_LEVEL_DEBUG, LOG_LEVEL_INFO
 from .template_loader import configure_template_loader
 
-logger.info("🏁 Initializating init")
+logger.info("🏁 Initializing core")
 
 def create_app(config=None):
     # Import runtime modules lazily to avoid package-level side effects

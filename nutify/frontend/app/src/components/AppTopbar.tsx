@@ -12,8 +12,9 @@ import { setActiveTarget } from '../lib/api/multiNut'
 import { getVariableConfig } from '../lib/api/settings'
 import { logout } from '../lib/api/auth'
 import { useCacheWebSocketManager } from '../lib/realtime/cacheWebSocketManager'
+import { setDisplayTimezone } from '../lib/utils/displayTimezone'
 import { useAppStore } from '../store/appStore'
-import { formatClock, formatPercent, formatWatts } from '../lib/utils/formatters'
+import { foreignZoneName, formatClock, formatDate, formatPercent, formatWatts } from '../lib/utils/formatters'
 import {
   formatUpsStatus,
   INITIAL_METRICS,
@@ -29,8 +30,11 @@ import { AppearanceController } from './AppearanceController'
 import {
   CLOCK_FORMAT_EVENT,
   CLOCK_FORMAT_STORAGE_KEY,
+  DATE_FORMAT_STORAGE_KEY,
   getClockFormatPreference,
+  getDateFormatPreference,
   type ClockFormatPreference,
+  type DateFormatPreference,
 } from '../lib/utils/timePreferences'
 
 export function AppTopbar() {
@@ -46,6 +50,7 @@ export function AppTopbar() {
   const [systemStats, setSystemStats] = useState<SystemStats>(INITIAL_SYSTEM_STATS)
   const [currentTimestamp, setCurrentTimestamp] = useState(Date.now())
   const [clockFormat, setClockFormat] = useState<ClockFormatPreference>(() => getClockFormatPreference())
+  const [dateFormat, setDateFormat] = useState<DateFormatPreference>(getDateFormatPreference)
   const [isTargetMenuOpen, setIsTargetMenuOpen] = useState(false)
   const [fleetStatusByTarget, setFleetStatusByTarget] = useState<Record<number, string>>({})
   const targetMenuRef = useRef<HTMLDivElement | null>(null)
@@ -62,6 +67,8 @@ export function AppTopbar() {
     const scopedTimezone = String(variableConfig?.timezone ?? '').trim()
     return scopedTimezone || bootstrapTimezone
   }, [bootstrapTimezone, variableConfig?.timezone])
+
+  useEffect(() => setDisplayTimezone(clockTimezone), [clockTimezone])
 
   const onRealtimeSnapshot = useCallback((payload: Record<string, unknown>) => {
     const status = pickFirstMetricValue(payload, ['ups_status', 'status'])
@@ -122,10 +129,13 @@ export function AppTopbar() {
   }, [])
 
   useEffect(() => {
-    const syncClockFormat = () => setClockFormat(getClockFormatPreference())
+    const syncClockFormat = () => {
+      setClockFormat(getClockFormatPreference())
+      setDateFormat(getDateFormatPreference())
+    }
 
     const handleStorage = (event: StorageEvent) => {
-      if (!event.key || event.key === CLOCK_FORMAT_STORAGE_KEY) {
+      if (!event.key || event.key === CLOCK_FORMAT_STORAGE_KEY || event.key === DATE_FORMAT_STORAGE_KEY) {
         syncClockFormat()
       }
     }
@@ -254,13 +264,13 @@ export function AppTopbar() {
   )
 
   const handleLogout = useCallback(async () => {
+    let destination = '/auth/login'
     try {
-      await logout()
+      destination = await logout()
     } finally {
-      navigate('/auth/login', { replace: true })
-      window.location.href = '/auth/login'
+      window.location.replace(destination)
     }
-  }, [navigate])
+  }, [])
 
   const multiIconVisible = monitoringProfile === 'multi' && targets.length > 1
   const offlineWarningVisible = monitoringProfile === 'multi' && fleetOfflineCount > 0
@@ -314,6 +324,8 @@ export function AppTopbar() {
   useEffect(() => {
     setIsTargetMenuOpen(false)
   }, [location.pathname, location.search])
+
+  const zoneName = foreignZoneName(currentTimestamp, clockTimezone)
 
   return (
     <header className="header_top">
@@ -389,7 +401,11 @@ export function AppTopbar() {
             </span>
 
             <div className="header_top-clock">
-              <span>{formatClock(currentTimestamp, clockTimezone, clockFormat)}</span>
+              {dateFormat !== 'none' ? (
+                <span className="header_top-date">{formatDate(currentTimestamp, clockTimezone, dateFormat)}</span>
+              ) : null}
+              <span className="header_top-time">{formatClock(currentTimestamp, clockTimezone, clockFormat)}</span>
+              {zoneName ? <span className="header_top-zone" title={`Time zone of this UPS: ${clockTimezone}`}>{zoneName}</span> : null}
             </div>
 
             <div className="header_top-system_stats">

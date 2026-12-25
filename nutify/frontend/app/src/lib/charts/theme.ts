@@ -12,6 +12,7 @@ export type ChartTheme = {
   gridColor: string
   tooltipBackground: string
   tooltipTextColor: string
+  exportBackground: string
 }
 
 export type ChartJsThemeTarget = {
@@ -57,6 +58,7 @@ export function resolveChartTheme(): ChartTheme {
       gridColor: 'rgba(255, 255, 255, 0.08)',
       tooltipBackground: 'rgba(15, 23, 42, 0.92)',
       tooltipTextColor: '#ffffff',
+      exportBackground: '#0f172a',
     }
   }
 
@@ -72,6 +74,7 @@ export function resolveChartTheme(): ChartTheme {
       gridColor: 'rgba(15, 23, 42, 0.12)',
       tooltipBackground: 'rgba(255, 255, 255, 0.96)',
       tooltipTextColor: readCssVar(style, '--text-primary', '#0f172a'),
+      exportBackground: '#ffffff',
     }
   }
 
@@ -82,6 +85,7 @@ export function resolveChartTheme(): ChartTheme {
     gridColor: 'rgba(255, 255, 255, 0.08)',
     tooltipBackground: 'rgba(15, 23, 42, 0.92)',
     tooltipTextColor: '#ffffff',
+    exportBackground: '#0f172a',
   }
 }
 
@@ -115,6 +119,7 @@ export function mergeApexThemeOptions(options: Record<string, unknown>): Record<
   return {
     ...options,
     chart: {
+      background: theme.exportBackground,
       ...chartConfig,
       foreColor,
     },

@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from .event_types import normalize_event_code
+from .status_catalog import STATUS_EVENT_CATALOG
+
 
 EVENT_CATALOG: Dict[str, Dict[str, Any]] = {
     'ONLINE': {
@@ -97,16 +100,8 @@ EVENT_CATALOG: Dict[str, Dict[str, Any]] = {
         'theme': {'accent': 'blue', 'background': 'dark_glass'},
         'status_label': 'Status',
     },
+    **STATUS_EVENT_CATALOG,
 }
-
-
-def normalize_event_code(event_type: Optional[str]) -> str:
-    raw = str(event_type or '').strip().upper()
-    if not raw:
-        return 'UNKNOWN'
-    if raw == 'FSD':
-        return 'SHUTDOWN'
-    return raw
 
 
 def _safe_float(value: Any) -> Optional[float]:
@@ -135,6 +130,8 @@ def _severity_status(event_code: str, metrics: Dict[str, Any]) -> str:
         return 'UNREACHABLE'
     if event_code == 'NOPARENT':
         return 'LOST'
+    if event_code in STATUS_EVENT_CATALOG:
+        return STATUS_EVENT_CATALOG[event_code]['status_value']
     return str(metrics.get('ups_status') or 'UNKNOWN')
 
 
@@ -171,6 +168,8 @@ def _event_details(event_code: str, reason: str) -> list[str]:
         if reason:
             details.append(f"Reason: {reason}")
         return details
+    if event_code in STATUS_EVENT_CATALOG:
+        return list(STATUS_EVENT_CATALOG[event_code]['details'])
     return []
 
 

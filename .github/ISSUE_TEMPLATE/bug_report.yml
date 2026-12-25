@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: Nutify version and image tag
-      placeholder: 0.3.0 / dartsteven/nutify:0.3.0-amd64
+      placeholder: 0.4.0 / dartsteven/nutify:0.4.0-amd64
     validations:
       required: true
   - type: input

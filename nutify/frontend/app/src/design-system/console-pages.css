@@ -1,0 +1,116 @@
+/* Console skin: flat and denser versions of the surfaces shared with the Next skin. */
+:root[data-ui-skin="console"] #root :is(.stat_card, .chart_card, .combined_card, .options_card, .card-base, .table_info_card, .events_filters, .events_table_container, .ups_info_card, .command-card, .rw-variable-card) {
+  background: var(--nx-surface);
+  backdrop-filter: none;
+}
+
+:root[data-ui-skin="console"] #root .stat_card {
+  min-height: 0;
+  padding: 14px 16px;
+  gap: 12px;
+}
+
+:root[data-ui-skin="console"] #root .stat_card::after {
+  display: none;
+}
+
+:root[data-ui-skin="console"] #root .stat_card:hover {
+  transform: none;
+}
+
+:root[data-ui-skin="console"] #root .stat_card .stat-icon {
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--nx-panel);
+}
+
+:root[data-ui-skin="console"] #root .stat_card .stat-header {
+  align-items: baseline;
+  flex-flow: row wrap;
+  justify-content: flex-start;
+  gap: 0 10px;
+}
+
+:root[data-ui-skin="console"][data-theme] #root .stat_card .stat-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+}
+
+:root[data-ui-skin="console"] #root .stat_card .stat-value {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+:root[data-ui-skin="console"] #root .stats_grid {
+  margin: 0 0 14px;
+  gap: 12px;
+}
+
+:root[data-ui-skin="console"] #root :is(.chart_card, .combined_card, .options_card, .card-base) {
+  padding: 14px 16px;
+}
+
+:root[data-ui-skin="console"] #root :is(.chart_header, .combined_header, .card_header) {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+}
+
+:root[data-ui-skin="console"] #root :is(.chart_header, .combined_header, .card_header, .options_card, .card-base) h2,
+:root[data-ui-skin="console"] #root .ups_info_card_title {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+:root[data-ui-skin="console"] #root :is(.chart_header, .combined_header, .card_header) h2::before {
+  display: none;
+}
+
+:root[data-ui-skin="console"] #root :is(.options_btn, .btn-primary, .btn-secondary, .database_action_btn, .action-button, button.auth-action) {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+:root[data-ui-skin="console"] #root :is(.options_btn_primary, .btn-primary, .auth-action-primary) {
+  color: #ffffff !important;
+  border-color: var(--cs-pill-active-line) !important;
+  background: var(--cs-pill-active) !important;
+}
+
+:root[data-ui-skin="console"] :is(.options_tab_button, .options_subtab, .notification-tab, .config-tab).active {
+  color: #ffffff;
+  border-color: var(--cs-pill-active-line);
+  background: var(--cs-pill-active);
+  box-shadow: none;
+}
+
+:root[data-ui-skin="console"] #root .ups_info_card_icon i {
+  font-size: 15px;
+}
+
+:root[data-ui-skin="console"] #root .combined_header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+:root[data-ui-skin="console"] #root .chart_subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+}
+
+:root[data-ui-skin="console"] #root :is(.events_filters, .events_actions) {
+  margin: 0 0 14px;
+}

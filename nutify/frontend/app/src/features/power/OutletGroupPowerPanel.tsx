@@ -1,19 +1,20 @@
 import { useMemo } from 'react'
 
 import {
-  LegacyRealtimeStreamChart,
+  RealtimeStreamChart,
   type RealtimeAxisConfig,
   type RealtimeSeriesConfig,
-} from '../../components/LegacyRealtimeStreamChart'
+} from '../../components/RealtimeStreamChart'
 import { LegacyApexChart } from '../../components/LegacyApexChart'
 import { MetricCard } from '../../components/MetricCard'
-import { asNullableNumber, asRecord } from './powerPageSupport'
+import { asRecord } from './powerPageSupport'
 import { outletChartSeries, type OutletGroup } from './outletGroupSupport'
 import {
   formatChartAxisTimestamp,
   formatCsvTimestamp,
   spansMultipleLocalDates,
 } from '../../lib/utils/chartDateTime'
+import { asNullableNumber } from '../../lib/utils/numbers'
 
 const OUTLET_COLORS = ['#06B6D4', '#F97316', '#84CC16', '#EC4899', '#A855F7', '#14B8A6', '#F59E0B', '#64748B']
 
@@ -79,7 +80,7 @@ export function OutletGroupPowerPanel({
         export: { csv: { categoryFormatter: (value: number) => formatCsvTimestamp(value, timezone) } },
       },
     },
-    stroke: { curve: 'smooth', width: 2.4 },
+    stroke: { curve: 'straight', width: 2.4 },
     colors: visibleGroups.map((_, index) => colorForIndex(index)),
     legend: { horizontalAlign: 'center' },
     xaxis: {
@@ -154,7 +155,7 @@ export function OutletGroupPowerPanel({
           </div>
           <div className="chart_container chart_container--lg">
             {isRealtimeMode ? (
-              <LegacyRealtimeStreamChart
+              <RealtimeStreamChart
                 key={`outlet-groups-${activeTargetKey}`}
                 chartId="outletGroupPowerChart"
                 latestData={latestData}

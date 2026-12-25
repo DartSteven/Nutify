@@ -3,7 +3,6 @@ Webhook notification system for UPS events.
 """
 
 import json
-import logging
 import urllib3
 from flask import current_app
 import datetime
@@ -11,10 +10,8 @@ from core.logger import webhook_logger as logger
 import socket
 import ssl
 import os
-import time
 import hmac
 import hashlib
-import re
 import uuid
 from urllib3.exceptions import InsecureRequestWarning
 import urllib.parse
@@ -33,6 +30,13 @@ from core.notifications import (
     render_mail_html_from_card,
     render_ntfy_text_from_card,
 )
+
+from core.notifications.cards import EVENT_CATALOG
+
+_CRITICAL_EVENTS = frozenset({
+    'ONBATT', 'LOWBATT', 'COMMBAD', 'NOCOMM', 'SHUTDOWN', 'FSD', 'REPLBATT', 'NOBATT',
+    'OFF', 'OVER', 'ALARM',
+})
 
 # Disable insecure request warnings when verify=False is used
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -55,6 +59,15 @@ def _safe_float(value):
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _loggable_url(url):
+    """Return only scheme and host: webhook paths and queries often carry tokens."""
+    try:
+        parts = urllib.parse.urlsplit(str(url or ''))
+        return f"{parts.scheme}://{parts.hostname}/..." if parts.hostname else '(invalid URL)'
+    except ValueError:
+        return '(invalid URL)'
 
 
 def _build_target_scoped_ups_info(target_id):
@@ -90,6 +103,13 @@ def _build_target_scoped_ups_info(target_id):
     except Exception as exc:
         logger.warning(f"Failed to build target-scoped webhook UPS info for target_id={target_id}: {exc}")
         return None
+
+
+def stored_device_info(target_id):
+    """Return the identity fields that an event card does not carry."""
+    info = _build_target_scoped_ups_info(target_id) or {}
+    return {key: info[key] for key in ('ups_model', 'device_serial') if info.get(key)}
+
 
 class WebhookNotifier:
     def __init__(self, config):
@@ -268,7 +288,7 @@ class WebhookNotifier:
 
         result.setdefault('title', title_text)
         result.setdefault('message', message_text)
-        result.setdefault('priority', 5 if event_type in ['ONBATT', 'LOWBATT', 'COMMBAD', 'NOCOMM', 'SHUTDOWN', 'REPLBATT', 'NOBATT'] else 2)
+        result.setdefault('priority', 5 if event_type in _CRITICAL_EVENTS else 2)
             
         return result
     
@@ -290,9 +310,9 @@ class WebhookNotifier:
         
         # Determine color based on event type
         color = 0x00FF00  # Default green
-        if event_type in ['ONBATT', 'LOWBATT', 'COMMBAD', 'NOCOMM', 'SHUTDOWN', 'REPLBATT', 'NOBATT']:
+        if event_type in _CRITICAL_EVENTS:
             color = 0xFF0000  # Red for critical events
-        elif event_type in ['OVERLOAD', 'TRIM', 'BOOST', 'BYPASS']:
+        elif event_type in {'TRIM', 'BOOST', 'BYPASS'}:
             color = 0xFFA500  # Orange for warning events
             
         # Include server_name in title
@@ -469,16 +489,14 @@ class WebhookNotifier:
             'REPLBATT': 'UPS battery needs replacement',
             'NOCOMM': 'Cannot communicate with the UPS',
             'NOPARENT': 'Parent process has been lost',
-            'CAL': 'UPS is performing calibration',
-            'TRIM': 'UPS is trimming incoming voltage',
-            'BOOST': 'UPS is boosting incoming voltage',
-            'OFF': 'UPS is switched off',
-            'OVERLOAD': 'UPS is overloaded',
-            'BYPASS': 'UPS is in bypass mode',
             'NOBATT': 'UPS has no battery',
             'DATAOLD': 'UPS data is too old'
         }
-        return event_descriptions.get(event_type, f'Unknown event: {event_type}')
+        if event_type in event_descriptions:
+            return event_descriptions[event_type]
+        if event_type in EVENT_CATALOG:
+            return EVENT_CATALOG[event_type]['message']
+        return f'Unknown event: {event_type}'
     
     def _get_ssl_verify_param(self):
         """Determine the correct 'verify' parameter for requests.post"""
@@ -546,7 +564,7 @@ class WebhookNotifier:
                     render_mode,
                     len(discord_image_bytes),
                 )
-            logger.info(f"Attempting POST to: {self.url}") # Log original URL
+            logger.info(f"Attempting POST to: {_loggable_url(self.url)}")
             logger.info(f"SSL verification: {ssl_mode}, Payload signing: {signing_mode}, Host header: {request_headers.get('Host')}")
 
             # Prepare data payload
@@ -656,12 +674,12 @@ class WebhookNotifier:
 
         except RecursionError as rec_err: # Specific catch for RecursionError
             logger.error(f"CRITICAL: Maximum recursion depth exceeded. Likely eventlet/requests issue with IP+Host header. Error: {str(rec_err)}")
-            try: logger.error(f"Recursion occurred attempting request to URL: {self.url}")
+            try: logger.error(f"Recursion occurred attempting request to URL: {_loggable_url(self.url)}")
             except NameError: pass
             return {'success': False, 'message': 'Maximum recursion depth exceeded', 'error_type': 'recursion_error'}
         except Exception as e:
             logger.error(f"Unexpected error during webhook processing: {str(e)}")
-            try: logger.error(f"Error occurred processing URL: {self.url}")
+            try: logger.error(f"Error occurred processing URL: {_loggable_url(self.url)}")
             except AttributeError: pass
             return {'success': False, 'message': str(e)}
 
@@ -816,7 +834,7 @@ def send_event_notification(event_type, ups_name=None, target_id=None, event_dat
         
         if not webhooks:
             logger.debug(f"No webhooks enabled for event {event_type}")
-            return {'success': False, 'message': 'No webhooks enabled for this event'}
+            return {'success': False, 'skipped': True, 'message': 'No webhooks enabled for this event'}
         
         # Build canonical notification card when caller does not provide one.
         notification_card = None

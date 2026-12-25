@@ -8,10 +8,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { io } from 'socket.io-client'
 
+import { showAlert } from '../../i18n/translate'
 import { withTarget } from '../../lib/api/client'
 import { getVariableConfig } from '../../lib/api/settings'
 import { useAppStore } from '../../store/appStore'
-import { detailsForCommand, iconForCommand } from './commandPresentation'
+import { acceptsDelay, detailsForCommand, iconForCommand } from './commandPresentation'
 import {
   asArray,
   asRecord,
@@ -46,6 +47,7 @@ export function UpsCmdPage() {
   const [clearModalOpen, setClearModalOpen] = useState(false)
   const [infoCommand, setInfoCommand] = useState<string | null>(null)
   const [confirmModalOpen, setConfirmModalOpen] = useState(false)
+  const [commandDelay, setCommandDelay] = useState('')
   const [isExecuting, setIsExecuting] = useState(false)
   const [executionResult, setExecutionResult] = useState<{ success: boolean; output: string } | null>(null)
 
@@ -151,22 +153,28 @@ export function UpsCmdPage() {
     }
   }, [refreshAll])
 
+  const descriptionOf = useCallback(
+    (commandName: string) => commands.find((command) => command.name === commandName)?.description ?? '',
+    [commands],
+  )
+
   const selectedCommandDetails = useMemo(() => {
     if (!currentCommand) {
       return null
     }
-    return detailsForCommand(currentCommand)
-  }, [currentCommand])
+    return detailsForCommand(currentCommand, descriptionOf(currentCommand))
+  }, [currentCommand, descriptionOf])
 
   const infoCommandDetails = useMemo(() => {
     if (!infoCommand) {
       return null
     }
-    return detailsForCommand(infoCommand)
-  }, [infoCommand])
+    return detailsForCommand(infoCommand, descriptionOf(infoCommand))
+  }, [descriptionOf, infoCommand])
 
   const openCommandModal = (commandName: string) => {
     setCurrentCommand(commandName)
+    setCommandDelay('')
     setExecutionResult(null)
     setConfirmModalOpen(true)
   }
@@ -184,7 +192,7 @@ export function UpsCmdPage() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ command: currentCommand }),
+        body: JSON.stringify({ command: currentCommand, extra: commandDelay.trim() || undefined }),
       })
 
       const payload = (await response.json()) as unknown
@@ -224,7 +232,7 @@ export function UpsCmdPage() {
       await refreshAll()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Error clearing logs'
-      window.alert(message)
+      showAlert(message)
     } finally {
       setClearModalOpen(false)
     }
@@ -285,7 +293,7 @@ export function UpsCmdPage() {
         </div>
         <div id="commandsList" className="stats_grid">
           {commands.map((command) => {
-            const details = detailsForCommand(command.name)
+            const details = detailsForCommand(command.name, command.description)
             return (
               <div key={command.name} className="stat_card">
                 <div className="stat-icon">
@@ -406,6 +414,21 @@ export function UpsCmdPage() {
                     <i className="fas fa-exclamation-triangle" />
                     <p>{selectedCommandDetails?.warning ?? ''}</p>
                   </div>
+                  {currentCommand && acceptsDelay(currentCommand) ? (
+                    <div className="form-group">
+                      <label htmlFor="commandDelay">Delay in seconds (optional)</label>
+                      <input
+                        id="commandDelay"
+                        type="number"
+                        min="0"
+                        max="999999"
+                        step="1"
+                        placeholder="UPS default"
+                        value={commandDelay}
+                        onChange={(event) => setCommandDelay(event.target.value)}
+                      />
+                    </div>
+                  ) : null}
                   <p className="command-execute-confirm">Are you sure you want to execute this command?</p>
                 </div>
               )}

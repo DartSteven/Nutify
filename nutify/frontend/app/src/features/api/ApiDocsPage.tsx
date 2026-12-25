@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { PageHeader } from '../../components/PageHeader'
 import { getApiCatalog, type ApiCatalog, type ApiCatalogRoute } from '../../lib/api/apiCatalog'
 import { withTarget } from '../../lib/api/client'
+import { displayDateTime } from '../../lib/utils/displayTimezone'
 import { useAppStore } from '../../store/appStore'
 
 type MethodFilter = 'ALL' | 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -25,7 +26,8 @@ function formatGeneratedAt(value: string | null): string {
     return value
   }
 
-  return date.toLocaleString()
+  const { date: day, time } = displayDateTime(date)
+  return `${day} ${time}`
 }
 
 function formatResponsePayload(payload: unknown): string {
@@ -173,7 +175,7 @@ export function ApiDocsPage() {
   }
 
   return (
-    <section className="space-y-4">
+    <section className="page_stack">
       <PageHeader
         title="API Explorer"
         subtitle={
@@ -188,8 +190,8 @@ export function ApiDocsPage() {
         }
       />
 
-      <article className="card-base space-y-4">
-        <div className="grid gap-3 md:grid-cols-4">
+      <article className="card-base card_stack">
+        <div className="field_grid">
           <div className="table_info_card">
             <div className="card_subtitle">Visible routes</div>
             <strong>{filteredRouteCount}</strong>
@@ -208,7 +210,7 @@ export function ApiDocsPage() {
           </div>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="field_grid">
           <label className="field-group">
             <span className="field-label">Search routes</span>
             <input
@@ -244,8 +246,7 @@ export function ApiDocsPage() {
         </div>
       </article>
 
-      <article className="card-base space-y-4">
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">
+      <article className="card-base card_stack">
           <label className="field-group">
             <span className="field-label">GET inspector</span>
             <input
@@ -255,12 +256,13 @@ export function ApiDocsPage() {
               placeholder="/api/data/all"
             />
           </label>
-          <button className="btn-primary" type="button" disabled={runnerDisabled} onClick={() => void runGet(manualPath)}>
-            {requestLoading ? 'Running...' : 'Run GET'}
-          </button>
-        </div>
+          <div className="action_row">
+            <button className="btn-primary" type="button" disabled={runnerDisabled} onClick={() => void runGet(manualPath)}>
+              {requestLoading ? 'Running...' : 'Run GET'}
+            </button>
+          </div>
 
-        <div className="space-y-1">
+        <div>
           <p className="card_subtitle">Select a route below to load it into the inspector. The runner is limited to GET endpoints.</p>
           {selectedRoute ? (
             <p className="card_subtitle">
@@ -274,7 +276,7 @@ export function ApiDocsPage() {
         </div>
 
         <div className="events_table_container">
-          <pre className="max-h-[340px] overflow-auto p-4 text-xs">{formatResponsePayload(responsePayload)}</pre>
+          <pre className="response_preview">{formatResponsePayload(responsePayload)}</pre>
         </div>
       </article>
 
@@ -284,7 +286,7 @@ export function ApiDocsPage() {
 
       {!catalogLoading && !catalogError
         ? filteredGroups.map((group) => (
-            <article key={group.key} className="card-base space-y-3">
+            <article key={group.key} className="card-base card_stack">
               <div>
                 <h2>{group.label}</h2>
                 <p className="card_subtitle">{group.route_count} routes in this group.</p>

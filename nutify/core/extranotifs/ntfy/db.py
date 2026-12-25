@@ -4,29 +4,10 @@ from __future__ import annotations
 
 import logging
 
-from core.notifications import normalize_render_mode
+from core.notifications import NOTIFICATION_EVENT_TYPES, normalize_render_mode, setting_event_type
 from core.multi_nut.target_scope import resolve_settings_target_id
 
 logger = logging.getLogger(__name__)
-
-_EVENT_TYPES = [
-    'ONLINE',
-    'ONBATT',
-    'LOWBATT',
-    'COMMOK',
-    'COMMBAD',
-    'SHUTDOWN',
-    'REPLBATT',
-    'NOCOMM',
-    'NOPARENT',
-]
-
-
-def _normalize_event_type(value) -> str:
-    event_type = str(value or '').strip().upper()
-    if event_type == 'FSD':
-        return 'SHUTDOWN'
-    return event_type
 
 
 def get_ntfy_model():
@@ -272,27 +253,6 @@ def set_default_config(config_id, target_id=None):
         return {"success": False, "message": str(exc)}
 
 
-def get_default_config(target_id=None):
-    """Return the default global Ntfy configuration."""
-    try:
-        model = get_ntfy_model()
-        if not model:
-            return None
-
-        config = _global_query(model).filter_by(is_default=True).first() or _global_query(model).order_by(model.id.asc()).first()
-        return config.to_dict() if config else None
-    except Exception as exc:
-        logger.error(f"Error getting default Ntfy configuration: {exc}")
-        return None
-
-
-def is_event_notification_enabled(event_type, target_id=None):
-    """Check if Ntfy is enabled for one event in the selected target scope."""
-    settings = get_notification_settings(target_id=target_id)
-    item = settings.get(_normalize_event_type(event_type), {})
-    return bool(item.get('enabled'))
-
-
 def save_notification_setting(setting_data, target_id=None):
     """Save per-event Ntfy routing in the selected target scope."""
     try:
@@ -303,11 +263,11 @@ def save_notification_setting(setting_data, target_id=None):
         if not model or not notification_model:
             return {"success": False, "message": "Notification models not available"}
 
-        event_type = _normalize_event_type(setting_data.get('event_type'))
+        event_type = setting_event_type(setting_data.get('event_type'))
         enabled = bool(setting_data.get('enabled', False))
         config_id = setting_data.get('config_id')
 
-        if event_type not in _EVENT_TYPES:
+        if event_type not in NOTIFICATION_EVENT_TYPES:
             return {"success": False, "message": f"Unsupported event type: {event_type}"}
 
         selected_id = None
@@ -378,7 +338,7 @@ def get_notification_settings(target_id=None):
                 pass
 
         settings = {}
-        for event_type in _EVENT_TYPES:
+        for event_type in NOTIFICATION_EVENT_TYPES:
             row = rows.get(event_type)
             enabled = bool(getattr(row, 'ntfy_enabled', False)) if row else False
             config_id = getattr(row, 'id_ntfy', None) if row else None
@@ -396,7 +356,7 @@ def get_notification_settings(target_id=None):
 def get_config_for_event(event_type, target_id=None):
     """Return the selected Ntfy config for an event in one target scope."""
     settings = get_notification_settings(target_id=target_id)
-    event_key = _normalize_event_type(event_type)
+    event_key = setting_event_type(event_type)
     event_setting = settings.get(event_key, {})
     config_id = event_setting.get('config_id')
     if not event_setting.get('enabled') or not config_id:

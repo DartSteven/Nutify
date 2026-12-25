@@ -176,7 +176,7 @@
                     </div>
                     <div class="stat-card-table">
                         <div class="stat-label">Total Cost</div>
-                        <div class="stat-value">{{ energy_stats.totalCost|default(0)|round(2) }} {{ currency }}</div>
+                        <div class="stat-value">{{ '%.3f'|format(energy_stats.totalCost) if 0 < energy_stats.totalCost < 0.1 else '%.2f'|format(energy_stats.totalCost) }} {{ currency }}</div>
                     </div>
                     <div class="stat-card-table">
                         <div class="stat-label">Average Load</div>
@@ -184,7 +184,7 @@
                     </div>
                     <div class="stat-card-table">
                         <div class="stat-label">CO₂ Emissions</div>
-                        <div class="stat-value">{{ energy_stats.co2|default(0)|round(2) }} kg</div>
+                        <div class="stat-value">{{ '%.3f'|format(energy_stats.co2) if 0 < energy_stats.co2 < 0.1 else '%.2f'|format(energy_stats.co2) }} kg</div>
                     </div>
                 </div>
             </div>
@@ -196,7 +196,7 @@
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Total Cost</div>
-                    <div class="stat-value">{{ energy_stats.totalCost|default(0)|round(2) }} {{ currency }}</div>
+                    <div class="stat-value">{{ '%.3f'|format(energy_stats.totalCost) if 0 < energy_stats.totalCost < 0.1 else '%.2f'|format(energy_stats.totalCost) }} {{ currency }}</div>
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">Average Load</div>
@@ -204,7 +204,7 @@
                 </div>
                 <div class="stat-card">
                     <div class="stat-label">CO₂ Emissions</div>
-                    <div class="stat-value">{{ energy_stats.co2|default(0)|round(2) }} kg</div>
+                    <div class="stat-value">{{ '%.3f'|format(energy_stats.co2) if 0 < energy_stats.co2 < 0.1 else '%.2f'|format(energy_stats.co2) }} kg</div>
                 </div>
             </div>
             {% endif %}
@@ -279,15 +279,23 @@
                     <div class="stat-value">{{ power_stats.total_consumption|default(0)|round(2) }} kWh</div>
                 </div>
 
+                {% if power_stats.input_voltage or power_stats.output_voltage %}
                 <div class="stat-card">
                     <div class="stat-label">Voltage</div>
-                    <div class="stat-value">In: {{ power_stats.input_voltage|default(0)|round(1) }}V / Out: {{ power_stats.output_voltage|default(0)|round(1) }}V</div>
+                    <div class="stat-value">
+                        {%- if power_stats.input_voltage %}In: {{ power_stats.input_voltage|round(1) }} V{% endif %}
+                        {%- if power_stats.input_voltage and power_stats.output_voltage %} / {% endif %}
+                        {%- if power_stats.output_voltage %}Out: {{ power_stats.output_voltage|round(1) }} V{% endif -%}
+                    </div>
                 </div>
+                {% endif %}
 
+                {% if power_stats.nominal_power %}
                 <div class="stat-card">
                     <div class="stat-label">Nominal Power</div>
                     <div class="stat-value">{{ power_stats.nominal_power|default(0)|round(1) }}W</div>
                 </div>
+                {% endif %}
 
                 <div class="stat-card">
                     <div class="stat-label">Load</div>
@@ -306,6 +314,7 @@
         <div class="report-section">
             <h2 class="report-title">Voltage Report</h2>
             <div class="stats-grid">
+                {% if voltage_stats.input_voltage %}
                 <div class="stat-card">
                     <div class="stat-header">Input Voltage</div>
                     <div class="stat-value">{{ voltage_stats.input_voltage|default(0)|round(1) }} V</div>
@@ -314,7 +323,9 @@
                         Max: {{ voltage_stats.input_voltage_max|default(0)|round(1) }} V
                     </div>
                 </div>
+                {% endif %}
 
+                {% if voltage_stats.output_voltage %}
                 <div class="stat-card">
                     <div class="stat-header">Output Voltage</div>
                     <div class="stat-value">{{ voltage_stats.output_voltage|default(0)|round(1) }} V</div>
@@ -323,7 +334,9 @@
                         Max: {{ voltage_stats.output_voltage_max|default(0)|round(1) }} V
                     </div>
                 </div>
+                {% endif %}
 
+                {% if voltage_stats.input_transfer_low and voltage_stats.input_transfer_high %}
                 <div class="stat-card">
                     <div class="stat-header">Transfer Thresholds</div>
                     <div class="stat-value">{{ voltage_stats.input_transfer_low|default(0)|round(1) }} - {{ voltage_stats.input_transfer_high|default(0)|round(1) }} V</div>
@@ -332,18 +345,18 @@
                         High: {{ voltage_stats.input_transfer_high|default(0)|round(1) }} V
                     </div>
                 </div>
+                {% endif %}
 
+                {% if voltage_stats.input_frequency or voltage_stats.output_frequency %}
                 <div class="stat-card">
                     <div class="stat-header">Frequency</div>
                     <div class="stat-value">
-                        In: {{ voltage_stats.input_frequency|default(0)|round(1) }} Hz /
-                        Out: {{ voltage_stats.output_frequency|default(0)|round(1) }} Hz
-                    </div>
-                    <div class="stat-details">
-                        Input: {{ voltage_stats.input_frequency|default(0)|round(1) }} Hz
-                        Output: {{ voltage_stats.output_frequency|default(0)|round(1) }} Hz
+                        {%- if voltage_stats.input_frequency %}In: {{ voltage_stats.input_frequency|round(1) }} Hz{% endif %}
+                        {%- if voltage_stats.input_frequency and voltage_stats.output_frequency %} / {% endif %}
+                        {%- if voltage_stats.output_frequency %}Out: {{ voltage_stats.output_frequency|round(1) }} Hz{% endif -%}
                     </div>
                 </div>
+                {% endif %}
             </div>
             
             {% if voltage_chart_url %}

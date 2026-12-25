@@ -7,26 +7,11 @@
 import { useMemo } from 'react'
 
 import { LegacyApexChart } from '../../components/LegacyApexChart'
-import { BATTERY_HEALTH_OPTIONS, type BatteryHistoryPayload } from './batteryCharts'
-
-type BatteryHealthView = {
-  score: number
-  level: string
-  summary: string
-  recommendations: string[]
-}
+import type { BatteryHistoryPayload } from './batteryCharts'
 
 type BatteryInsightsPanelProps = {
   history: BatteryHistoryPayload
   timezone: string
-  charge: number
-  runtimeSeconds: number
-  voltage: number
-  temperature: number | null
-  health: BatteryHealthView
-  batteryType: string
-  batteryDate: string
-  manufacturerDate: string
 }
 
 type ChartPoint = {
@@ -106,12 +91,12 @@ function buildTrendOptions(
   return {
     chart: {
       type: 'line',
-      height: 220,
+      height: '100%',
       toolbar: { show: false },
       animations: { enabled: true },
     },
     stroke: {
-      curve: 'smooth',
+      curve: 'straight',
       width: 2,
     },
     colors: [color],
@@ -141,17 +126,7 @@ function buildTrendOptions(
 export function BatteryInsightsPanel({
   history,
   timezone,
-  charge,
-  runtimeSeconds,
-  voltage,
-  temperature,
-  health,
-  batteryType,
-  batteryDate,
-  manufacturerDate,
 }: BatteryInsightsPanelProps) {
-  const gaugeValue = Number(health.score.toFixed(2))
-
   const runtimeSeries = useMemo(
     () => parsePositiveSeries(history.runtime).map((point) => ({ x: point.x, y: point.y / 60 })),
     [history.runtime],
@@ -199,7 +174,7 @@ export function BatteryInsightsPanel({
   const chargeRetentionOptions = {
     chart: {
       type: 'radialBar',
-      height: 220,
+      height: '100%',
       sparkline: { enabled: true },
     },
     labels: ['Retention'],
@@ -239,67 +214,22 @@ export function BatteryInsightsPanel({
     },
   }
 
-  const hasHealthData = charge > 0 || runtimeSeconds > 0 || voltage > 0 || (temperature ?? 0) > 0
-  const hasRuntimeTrend = runtimeSeries.length > 1 || runtimeSeconds > 0
-  const hasVoltageTrend = voltageSeries.length > 1 || voltage > 0
-  const hasTemperatureTrend = temperatureSeries.length > 1 || (temperature ?? 0) > 0
+  const hasRuntimeTrend = runtimeSeries.length > 1
+  const hasVoltageTrend = voltageSeries.length > 1
+  const hasTemperatureTrend = temperatureSeries.length > 1
   const hasChargeRetention = chargeSeries.length > 1
 
-  const lifecycleRows = [
-    batteryType.trim() ? { label: 'Type', value: batteryType.trim() } : null,
-    batteryDate.trim() ? { label: 'Battery Date', value: batteryDate.trim() } : null,
-    manufacturerDate.trim() ? { label: 'Mfr Date', value: manufacturerDate.trim() } : null,
-  ].filter(Boolean) as Array<{ label: string; value: string }>
-
   if (
-    !hasHealthData &&
     !hasRuntimeTrend &&
     !hasVoltageTrend &&
     !hasTemperatureTrend &&
-    !hasChargeRetention &&
-    lifecycleRows.length === 0
+    !hasChargeRetention
   ) {
     return null
   }
 
   return (
     <div className="battery_insights_grid">
-      {hasHealthData ? (
-        <article className="chart_card chart_card--compact battery_insight_card">
-          <div className="chart_header">
-            <h2>Battery Health</h2>
-            <p className="chart_subtitle">Quality score derived from charge, runtime, voltage and temperature.</p>
-          </div>
-          <div className="battery_health_layout">
-            <div className="battery_health_gauge">
-              <LegacyApexChart options={BATTERY_HEALTH_OPTIONS} series={[gaugeValue]} style={{ height: '100%', width: '100%' }} />
-            </div>
-            <div className="battery_health_summary">
-              <div className="battery_health_level">
-                <span className="battery_health_level_label">Health Level</span>
-                <span className="battery_health_level_value">
-                  {health.level} ({health.score}%)
-                </span>
-              </div>
-              <div className="card_subtitle" style={{ marginBottom: '8px' }}>
-                {health.summary}
-              </div>
-              <div className="battery_health_inputs">
-                <span>Charge {charge.toFixed(1)}%</span>
-                <span>Runtime {(runtimeSeconds / 60).toFixed(1)} min</span>
-                <span>Voltage {voltage.toFixed(1)} V</span>
-                <span>Temperature {temperature !== null ? `${temperature.toFixed(1)} °C` : 'N/A'}</span>
-              </div>
-              {health.recommendations[0] ? (
-                <ul className="battery_health_recommendations">
-                  <li className="card_subtitle">{health.recommendations[0]}</li>
-                </ul>
-              ) : null}
-            </div>
-          </div>
-        </article>
-      ) : null}
-
       {hasRuntimeTrend ? (
         <article className="chart_card chart_card--compact battery_insight_card">
           <div className="chart_header">
@@ -400,23 +330,6 @@ export function BatteryInsightsPanel({
             />
           </div>
           <div className="insight_badge">Retention score: {chargeRetention.toFixed(1)}%</div>
-        </article>
-      ) : null}
-
-      {lifecycleRows.length > 0 ? (
-        <article className="chart_card chart_card--compact battery_insight_card">
-          <div className="chart_header">
-            <h2>Battery Lifecycle</h2>
-            <p className="chart_subtitle">Lifecycle metadata and replacement context</p>
-          </div>
-          <div className="insight_meta">
-            {lifecycleRows.map((row) => (
-              <div className="insight_meta_row" key={`${row.label}:${row.value}`}>
-                <span>{row.label}</span>
-                <strong>{row.value}</strong>
-              </div>
-            ))}
-          </div>
         </article>
       ) : null}
     </div>

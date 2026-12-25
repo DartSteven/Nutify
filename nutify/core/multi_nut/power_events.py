@@ -54,7 +54,7 @@ def _safe_float(value) -> Optional[float]:
         return None
 
 
-def _parse_status_tokens(status_value: object) -> set[str]:
+def parse_status_tokens(status_value: object) -> set[str]:
     normalized = str(status_value or '').upper().strip()
     if not normalized:
         return set()
@@ -62,13 +62,13 @@ def _parse_status_tokens(status_value: object) -> set[str]:
 
 
 def _derive_power_state(metrics: Dict[str, object]) -> Optional[_PowerState]:
-    tokens = _parse_status_tokens(metrics.get('ups_status'))
+    tokens = parse_status_tokens(metrics.get('ups_status'))
 
     on_battery = bool({'OB', 'ONBATT'} & tokens)
     online = bool({'OL', 'ONLINE'} & tokens)
     low_battery = bool({'LB', 'LOWBATT'} & tokens)
     replace_battery = bool({'RB', 'REPLBATT'} & tokens)
-    forced_shutdown = bool({'FSD', 'SHUTDOWN'} & tokens)
+    forced_shutdown = 'FSD' in tokens
 
     battery_charge = _safe_float(metrics.get('battery_charge'))
     battery_charge_low = _safe_float(metrics.get('battery_charge_low'))
@@ -93,6 +93,13 @@ def _derive_power_state(metrics: Dict[str, object]) -> Optional[_PowerState]:
         replace_battery=replace_battery,
         forced_shutdown=forced_shutdown,
     )
+
+
+def forget_power_state(target_id: int) -> None:
+    """Drop the state of a deleted target, whose id can be assigned again."""
+    with _state_lock:
+        _target_states.pop(int(target_id), None)
+        _communication_states.pop(int(target_id), None)
 
 
 def collect_poll_success_events(target_id: int) -> List[str]:
@@ -160,6 +167,6 @@ def collect_power_transition_events(target_id: int, metrics: Dict[str, object]) 
     if not previous.replace_battery and derived_state.replace_battery:
         events.append('REPLBATT')
     if not previous.forced_shutdown and derived_state.forced_shutdown:
-        events.append('SHUTDOWN')
+        events.append('FSD')
 
     return events

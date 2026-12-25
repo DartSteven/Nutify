@@ -15,6 +15,10 @@ from core.react_frontend.api_catalog import build_api_catalog
 
 api_react_frontend = Blueprint('api_react_frontend', __name__, url_prefix='/api/frontend')
 REACT_DIST_URL_PREFIX = '/frontend-dist'
+WEB_APP_FILES = {
+    'manifest.webmanifest': 'application/manifest+json',
+    'service-worker.js': 'text/javascript',
+}
 
 VALID_SETTINGS_VIEWS = {'target', 'system'}
 
@@ -220,6 +224,20 @@ def serve_react_dist_asset(asset_path: str):
         return ('React asset not found', 404, {'Content-Type': 'text/plain; charset=utf-8'})
 
 
+def serve_web_app_file():
+    """Serve the web app manifest and service worker from the site root.
+
+    A service worker only controls pages below its own path, and browsers must
+    always look for a newer copy.
+    """
+    file_name = request.path.rsplit('/', 1)[-1]
+    if not (_react_dist_root() / file_name).is_file():
+        return _react_bundle_error_response()
+    response = send_from_directory(_react_dist_root(), file_name, mimetype=WEB_APP_FILES[file_name])
+    response.headers['Cache-Control'] = 'no-cache'
+    return response
+
+
 @api_react_frontend.route('/bootstrap', methods=['GET'])
 def frontend_bootstrap():
     """Return frontend bootstrap payload for React runtime."""
@@ -281,3 +299,12 @@ def register_react_frontend_api(app):
             view_func=serve_react_dist_asset,
             methods=['GET'],
         )
+
+    if 'react_web_app_file' not in app.view_functions:
+        for file_name in WEB_APP_FILES:
+            app.add_url_rule(
+                f'/{file_name}',
+                endpoint='react_web_app_file',
+                view_func=serve_web_app_file,
+                methods=['GET'],
+            )

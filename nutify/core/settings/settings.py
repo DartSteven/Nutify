@@ -5,6 +5,7 @@ from pathlib import Path
 import pytz
 from datetime import datetime
 import logging
+import threading
 from sqlalchemy import create_engine, inspect, text
 
 import os as _os
@@ -146,18 +147,6 @@ globals().update(load_settings())
 
 _ALL_SETTINGS['SECRET_KEY'] = SECRET_KEY
 
-def init_application_timezone():
-    """Return UTC DB timezone and app display timezone from CACHE_TIMEZONE."""
-    from flask import current_app
-    
-    db_timezone = pytz.UTC
-    
-    if not (current_app and hasattr(current_app, 'CACHE_TIMEZONE')):
-        raise RuntimeError("CACHE_TIMEZONE not available. Application not properly initialized.")
-        
-    display_timezone = current_app.CACHE_TIMEZONE
-    logger.info(f"🌏 Using display timezone from app.CACHE_TIMEZONE: {display_timezone.zone}")
-    return (db_timezone, display_timezone)
 
 
 def _normalize_monitoring_profile(value):
@@ -180,18 +169,38 @@ def _normalize_timezone(value, fallback='UTC'):
         return fallback
 
 
-def _table_exists(inspector, table_name):
+_shared_engine = None
+_shared_engine_lock = threading.Lock()
+_known_tables = set()
+
+
+def _get_shared_engine():
+    """Return one process-wide engine for DB_URI (created on first use)."""
+    global _shared_engine
+    if _shared_engine is None:
+        with _shared_engine_lock:
+            if _shared_engine is None:
+                _shared_engine = create_engine(DB_URI)
+    return _shared_engine
+
+
+def _table_exists(engine, table_name):
+    # Positive results are cached: tables are created at startup/migration and never dropped.
+    if table_name in _known_tables:
+        return True
     try:
-        return table_name in inspector.get_table_names()
+        exists = inspect(engine).has_table(table_name)
     except Exception:
         return False
+    if exists:
+        _known_tables.add(table_name)
+    return exists
 
 
 def _fetch_master_control_row(*columns):
     """Read one row from nutify_master_control using DB_URI directly."""
-    engine = create_engine(DB_URI)
-    inspector = inspect(engine)
-    if not _table_exists(inspector, 'nutify_master_control'):
+    engine = _get_shared_engine()
+    if not _table_exists(engine, 'nutify_master_control'):
         return None
 
     selected_columns = ", ".join(columns)
@@ -220,9 +229,9 @@ def _fetch_master_control_row(*columns):
         return connection.execute(fallback_query).fetchone()
 
 
-def _fetch_primary_target_id(connection, inspector):
+def _fetch_primary_target_id(connection, engine):
     """Return primary target id when available."""
-    if not _table_exists(inspector, 'ups_monitor_targets'):
+    if not _table_exists(engine, 'ups_monitor_targets'):
         return None
 
     row = connection.execute(
@@ -254,9 +263,8 @@ def _fetch_variable_config_row(*columns, target_id=None):
     3) Any target-scoped row (target_id IS NOT NULL)
     4) Legacy global row (target_id IS NULL)
     """
-    engine = create_engine(DB_URI)
-    inspector = inspect(engine)
-    if not _table_exists(inspector, 'ups_opt_variable_config'):
+    engine = _get_shared_engine()
+    if not _table_exists(engine, 'ups_opt_variable_config'):
         return None
 
     selected_columns = ", ".join(columns)
@@ -269,7 +277,7 @@ def _fetch_variable_config_row(*columns, target_id=None):
                 resolved_target_id = None
 
         if resolved_target_id is None:
-            resolved_target_id = _fetch_primary_target_id(connection, inspector)
+            resolved_target_id = _fetch_primary_target_id(connection, engine)
 
         if resolved_target_id is not None:
             scoped_row = connection.execute(
@@ -323,7 +331,6 @@ def get_server_name():
     Raises:
         Exception: If the server name cannot be retrieved from the database
     """
-    global DB_URI
     
     try:
         row = _fetch_master_control_row('server_name')
@@ -359,7 +366,7 @@ def get_secret_key():
             raise RuntimeError("SECRET_KEY is not available in Flask app config")
     except Exception as e:
         logger.error(f"Error getting secret key: {str(e)}")
-        raise RuntimeError(f"SECRET_KEY is not available. Make sure it is set in environment variables.")
+        raise RuntimeError("SECRET_KEY is not available. Make sure it is set in environment variables.")
 
 def get_encryption_key():
     """
@@ -380,7 +387,6 @@ def get_ups_realpower_nominal(target_id=None):
     Returns:
         int: The UPS nominal power value or None if not set
     """
-    global DB_URI
     
     try:
         row = _fetch_variable_config_row('ups_realpower_nominal', target_id=target_id)
@@ -391,7 +397,7 @@ def get_ups_realpower_nominal(target_id=None):
     except Exception as e:
         logger.debug(f"Error getting UPS nominal power from database: {str(e)}")
     
-    logger.debug(f"⚡ No UPS nominal power in database, returning None")
+    logger.debug("⚡ No UPS nominal power in database, returning None")
     return None
 
 
@@ -405,9 +411,8 @@ def get_workspace_monitoring_profile():
         logger.debug(f"Error getting monitoring profile from master control: {str(e)}")
 
     try:
-        engine = create_engine(DB_URI)
-        inspector = inspect(engine)
-        if not _table_exists(inspector, 'ups_monitor_targets'):
+        engine = _get_shared_engine()
+        if not _table_exists(engine, 'ups_monitor_targets'):
             return 'single'
         with engine.connect() as connection:
             enabled_targets = connection.execute(
@@ -471,7 +476,6 @@ def __getattr__(name):
     Fallback for getting attributes that aren't directly defined.
     This allows accessing any setting without explicitly defining it.
     """
-    global _ALL_SETTINGS
     
     if name in (
         'get_server_name',
@@ -495,4 +499,4 @@ def __getattr__(name):
         raise Exception(f"Setting '{name}' must be retrieved from database, not from settings.txt")
     
     logger.error(f"Requested setting '{name}' not found in configuration")
-    return None 
+    return None

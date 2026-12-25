@@ -8,16 +8,6 @@ from .routes import create_blueprint
 import os
 from core.logger import system_logger as logger
 
-# SQL schema path for the ntfy module (legacy path, kept for backward compatibility)
-NTFY_SCHEMA_PATH = 'core/extranotifs/ntfy/db.ntfy.schema.sql'
-
-# Import the new schema path from core.db module
-try:
-    from core.db import NTFY_SCHEMA_PATH as DB_NTFY_SCHEMA_PATH
-except ImportError:
-    # Fallback to legacy path if core.db is not available
-    DB_NTFY_SCHEMA_PATH = NTFY_SCHEMA_PATH
-
 # Global model variable (will be set in app.py when db.ModelClasses is available)
 NtfyConfig = None
 
@@ -41,6 +31,5 @@ def get_ntfy_model():
 # Export all necessary functions and classes
 __all__ = [
     'NtfyNotifier', 'test_notification', 'send_event_notification',
-    'create_blueprint', 'NTFY_SCHEMA_PATH',
-    'NtfyConfig', 'DB_NTFY_SCHEMA_PATH', 'get_ntfy_model'
-] 
+    'create_blueprint', 'NtfyConfig', 'get_ntfy_model'
+]

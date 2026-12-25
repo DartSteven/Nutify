@@ -53,9 +53,10 @@ function formatBytes(bytes: number): string {
 
 function formatDate(value: string | null, timezone: string): string {
   if (!value) {
-    return 'Never'
+    return '-'
   }
-  const parsed = new Date(value)
+  // The database keeps UTC times without an offset.
+  const parsed = new Date(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value.replace(' ', 'T')}Z`)
   if (Number.isNaN(parsed.getTime())) {
     return value
   }

@@ -8,11 +8,7 @@ from datetime import datetime
 import tempfile
 import os
 from html import escape
-from ..db.ups import (
-    db, data_lock, get_ups_data,
-    UPSData as DotDict,
-    UPSEvent
-)
+from ..db.ups import db, get_ups_data, UPSData as DotDict
 from cryptography.fernet import Fernet
 import base64
 from cryptography.hazmat.primitives import hashes
@@ -24,10 +20,7 @@ from ..settings import (
 )
 from ..logger import mail_logger as logger
 from .provider import email_providers
-from sqlalchemy import text, inspect
 import re
-import logging
-import socket
 import time
 import json
 from core.settings.settings import get_server_name
@@ -37,7 +30,9 @@ from core.multi_nut.storage_snapshots import extract_metric, get_latest_target_s
 from core.notifications import (
     build_notification_card,
     normalize_render_mode,
+    NOTIFICATION_EVENT_TYPES,
     normalize_event_code,
+    setting_event_type,
     render_mail_html_from_card,
     render_mail_subject_from_card,
     render_mail_text_from_card,
@@ -46,7 +41,7 @@ import pytz
 import traceback
 from .mime_message_builder import build_html_email_message
 
-logger.info("📨 Initializating mail")
+logger.info("📨 Initializing mail")
 
 try:
     # Use the original subprocess module to avoid eventlet GreenFileIO incompatibilities.
@@ -146,7 +141,6 @@ def get_encryption_key():
         logger.debug("Could not get SECRET_KEY from current_app, falling back to global SECRET_KEY")
     
     # Fall back to global SECRET_KEY if current_app is not available
-    global SECRET_KEY
     
     # If we don't have a key, try to load it one more time
     if SECRET_KEY is None:
@@ -173,16 +167,6 @@ load_encryption_key()
 # Initialize timezone variable - will be updated when app context is available
 tz = None
 
-def init_timezone():
-    """Initialize timezone from app context - call this when app context is available"""
-    global tz
-    from flask import current_app
-    if hasattr(current_app, 'CACHE_TIMEZONE'):
-        tz = current_app.CACHE_TIMEZONE
-        logger.info(f"🌍 Mail module using timezone: {tz.zone}")
-    else:
-        logger.error("❌ CACHE_TIMEZONE not available on Flask app - this is a critical error")
-        logger.error("❌ The mail module requires access to the application timezone")
         # We don't provide a fallback - CACHE_TIMEZONE must be available
 
 def get_timezone():
@@ -237,7 +221,7 @@ def scoped_notification_query(notification_model, target_id=None):
 
 def ensure_notification_setting(notification_model, event_type, target_id=None):
     """Return one notification setting, creating a disabled default when missing."""
-    normalized_event = normalize_event_code(event_type)
+    normalized_event = setting_event_type(event_type)
     query, scoped_target_id = scoped_notification_query(notification_model, target_id)
     setting = query.filter(notification_model.event_type == normalized_event).first()
     if setting:
@@ -617,12 +601,12 @@ password       {password}
     # Add STARTTLS configuration based on the tls_starttls setting
     if use_tls:
         if use_starttls:
-            logger.debug(f"🔒 Adding STARTTLS configuration: starttls=on")
+            logger.debug("🔒 Adding STARTTLS configuration: starttls=on")
             config_content += """
 tls_starttls   on
 """
         else:
-            logger.debug(f"🔒 Adding STARTTLS configuration: starttls=off")
+            logger.debug("🔒 Adding STARTTLS configuration: starttls=off")
             config_content += """
 tls_starttls   off
 """
@@ -641,7 +625,7 @@ def test_email_config(config_data):
         if 'smtp_password' in log_config:
             log_config['smtp_password'] = '********'
             
-        logger.debug(f"📧 Test Configuration:")
+        logger.debug("📧 Test Configuration:")
         logger.debug(f"📧 Raw config data: {log_config}")
         
         username = str(config_data.get('username') or '').strip()
@@ -1091,7 +1075,7 @@ def send_email(to_addr, subject, html_content, smtp_settings):
                     logger.error(f"❌ msmtp exited with code {process.returncode}: {stderr}")
                     return False, f"SMTP error: {stderr}"
                     
-                logger.debug(f"🧹 Cleaned up temporary files")
+                logger.debug("🧹 Cleaned up temporary files")
                 logger.info(f"✅ Email sent successfully to {to_addr}")
                 return True, "Email sent successfully"
                 
@@ -1124,29 +1108,12 @@ def send_email(to_addr, subject, html_content, smtp_settings):
         logger.error(f"❌ Failed to send email: {str(e)}")
         return False, str(e)
 
-class EmailNotifier:
-    EVENT_TYPES = (
-        'ONLINE',
-        'ONBATT',
-        'LOWBATT',
-        'COMMOK',
-        'COMMBAD',
-        'SHUTDOWN',
-        'REPLBATT',
-        'NOCOMM',
-        'NOPARENT',
-    )
+class NotificationSkipped(str):
+    """Result message of a notification that the settings turn off, not a failure."""
 
-    @staticmethod
-    def should_notify(event_type, target_id=None):
-        """Check if an event type should be notified"""
-        try:
-            NotificationSettings = get_notification_settings_model()
-            setting = ensure_notification_setting(NotificationSettings, event_type, target_id)
-            return setting and setting.enabled
-        except Exception as e:
-            logger.error(f"Error checking notification settings: {e}")
-            return False
+
+class EmailNotifier:
+    EVENT_TYPES = NOTIFICATION_EVENT_TYPES
 
     @staticmethod
     def get_template_data(event_type, ups_name, target_id=None):
@@ -1330,7 +1297,7 @@ class EmailNotifier:
     def send_notification(event_type: str, event_data: dict) -> tuple[bool, str]:
         """Send email notification for UPS event"""
         try:
-            logger.info(f"📅 Sending scheduled report...")
+            logger.info("📅 Sending scheduled report...")
             
             # Get timezone from Flask app context
             current_tz = get_timezone()
@@ -1389,13 +1356,13 @@ class EmailNotifier:
             # Ignore enabled check if it's a test
             if not notification_settings.enabled and not data_for_template.get('is_test', False):
                 logger.info("Notifications are disabled")
-                return False, "Notifications are disabled"
+                return False, NotificationSkipped("Notifications are disabled")
 
             # Check if this event type should be notified
             event_enabled = getattr(notification_settings, f"notify_{normalized_event.lower()}", True)
             if not event_enabled and not data_for_template.get('is_test', False):
                 logger.info(f"Notifications for {normalized_event} are disabled")
-                return False, f"Notifications for {normalized_event} are disabled"
+                return False, NotificationSkipped(f"Notifications for {normalized_event} are disabled")
 
             # Get the email configuration based on id_email if present, otherwise use default
             mail_config = None
@@ -1526,6 +1493,9 @@ class EmailNotifier:
             # If not, check if mail_config has to_email
             if not to_email or to_email.strip() == '':
                 to_email = mail_config.to_email
+            # Match the provider test fallback, including unauthenticated relays.
+            if not to_email or to_email.strip() == '':
+                to_email = mail_config.from_email
             # If still not available, use the username as fallback
             if not to_email or to_email.strip() == '':
                 to_email = mail_config.username
@@ -1776,7 +1746,6 @@ def test_notification(event_type, test_data=None):
                 'ups_status': 'OB LB',
                 'battery_charge': '10',
                 'battery_runtime': '180',
-                'battery_runtime': '1200',
                 'input_voltage': '0.0'
             },
             'COMMOK': {
@@ -1791,7 +1760,6 @@ def test_notification(event_type, test_data=None):
                 'ups_status': 'OB LB',
                 'battery_charge': '5',
                 'battery_runtime': '60',
-                'battery_runtime': '1500',
                 'ups_timer_shutdown': '30',
                 'input_voltage': '0.0'
             },
@@ -1851,93 +1819,6 @@ def test_notification(event_type, test_data=None):
         logger.error(f"Error testing notification: {str(e)}")
         return False, str(e)
 
-def test_notification_settings():
-    """Test the email settings by sending a test email"""
-    try:
-        logger.info("📊 Testing Report Settings...")
-        
-        # Get the mail configuration from the database
-        mail_model = get_mail_config_model()
-        if not mail_model:
-            return False, "Mail configuration model not available"
-        mail_query, _ = scoped_mail_query(mail_model)
-        mail_config = mail_query.order_by(mail_model.is_default.desc(), mail_model.id.asc()).first()
-        if not mail_config:
-            logger.error("❌ No mail configuration found in database")
-            return False, "No mail configuration found in database"
-            
-        # Check if required fields are present
-        if not mail_config.smtp_server or not mail_config.smtp_port or not mail_config.from_email:
-            logger.error("❌ Missing required mail configuration fields")
-            missing_fields = []
-            if not mail_config.smtp_server:
-                missing_fields.append("smtp_server")
-            if not mail_config.smtp_port:
-                missing_fields.append("smtp_port")
-            if not mail_config.from_email:
-                missing_fields.append("from_email")
-            return False, f"Missing required fields: {', '.join(missing_fields)}"
-            
-        scoped_target_id = resolve_mail_target_id(getattr(mail_config, 'target_id', None))
-        ups_data, resolved_target_id, resolved_target = _build_target_scoped_ups_data(raw_target_id=scoped_target_id)
-        
-        # Get server_name from database
-        server_name = None
-        try:
-            from core.settings import get_server_name
-
-            server_name = get_server_name()
-            logger.debug(f"Using server name for test notification settings: {server_name}")
-        except Exception as e:
-            logger.error(f"Failed to get server name from database for test settings: {str(e)}")
-            raise  # Re-raise to halt execution if server_name is required
-        
-        # Prepare test data
-        test_data = {
-            'ups_model': getattr(ups_data, 'device_model', None) or getattr(resolved_target, 'name', 'N/A'),
-            'ups_serial': getattr(ups_data, 'device_serial', 'Unknown'),
-            'test_date': datetime.now(get_timezone()).strftime('%Y-%m-%d %H:%M:%S'),
-            'current_year': datetime.now(get_timezone()).year,
-            'is_test': True,  # Mark this as a test
-            'smtp_server': mail_config.smtp_server,
-            'smtp_port': mail_config.smtp_port,
-            'username': mail_config.username,
-            'provider': mail_config.provider,
-            'tls': mail_config.tls,
-            'tls_starttls': mail_config.tls_starttls,
-            'server_name': server_name,  # Add server_name from database
-            'target_id': resolved_target_id,
-            'target_name': getattr(resolved_target, 'name', None),
-        }
-        
-        logger.debug(f"🔍 Report will use timezone: {get_timezone().zone}")
-        logger.debug(f"📧 Test data: {test_data}")
-        
-        # Create a test event type for the general test
-        test_event_type = "TEST"
-        
-        # Make sure we have notification settings for TEST
-        with data_lock:
-            test_setting = get_notification_settings_model().query.filter_by(event_type=test_event_type).first()
-            if not test_setting:
-                test_setting = get_notification_settings_model()(event_type=test_event_type, enabled=True)
-                db.session.add(test_setting)
-                db.session.commit()
-        
-        # Send the test email using the correct parameters
-        success, message = EmailNotifier.send_notification(test_event_type, test_data)
-        
-        if success:
-            # Update the test status
-            with data_lock:
-                if mail_config:
-                    db.session.commit()
-        
-        return success, message
-
-    except Exception as e:
-        logger.error(f"Error testing notification: {str(e)}", exc_info=True)
-        return False, str(e)
 
 def format_runtime(seconds):
     """Format the runtime in a readable format"""
@@ -2226,9 +2107,8 @@ def get_current_email_settings():
             
         mail_config = MailConfig.get_default(target_id=None)
         if mail_config and getattr(mail_config, 'enabled', False):
-            # Return the username as email address
-            logger.debug(f"Using mail config: username={mail_config.username}, enabled={mail_config.enabled}")
-            return mail_config.username
+            # Servers without authentication have no username, only a sender address
+            return mail_config.username or mail_config.from_email
         elif mail_config:
             logger.debug(f"Mail config found but disabled: username={mail_config.username}, enabled={getattr(mail_config, 'enabled', False)}")
         else:
@@ -2321,4 +2201,4 @@ def interpret_email_error(error_message):
         return "Configuration Error"
     
     # If no specific match, return a generic but improved message
-    return f"Mail Error: {error_message}" 
+    return f"Mail Error: {error_message}"

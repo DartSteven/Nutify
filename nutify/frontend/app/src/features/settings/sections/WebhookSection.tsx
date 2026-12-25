@@ -4,6 +4,7 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
+import { confirmAction } from '../../../i18n/translate'
 import { testWebhookConfig } from '../../../lib/api/settings'
 import { LegacyNotificationGrid } from './shared/LegacyNotificationGrid'
 import { useWebhookSectionController } from './webhook/useWebhookSectionController'
@@ -380,7 +381,7 @@ export function WebhookSection({
                     type="button"
                     className="options_btn options_btn_secondary"
                     onClick={() => {
-                      if (window.confirm('Are you sure you want to delete this webhook configuration?')) {
+                      if (confirmAction('Are you sure you want to delete this webhook configuration?')) {
                         deleteMutation.mutate(config.id)
                       }
                     }}

@@ -5,10 +5,15 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 
 import { fetchRawJson } from '../../lib/api/raw'
 import { useCacheWebSocketManager } from '../../lib/realtime/cacheWebSocketManager'
 import { useAppStore } from '../../store/appStore'
+import { createDefaultPeriodSelection, PeriodCompactControl, type PeriodSelection } from '../../components/PeriodToolbar'
+import { deviceDetailsKey, getDeviceDetails, type TrendGroup } from '../../lib/api/device'
+import { DeviceInfoCards } from '../device/DeviceInfoCards'
+import { DeviceTrendsPanel } from '../device/DeviceTrendsPanel'
 import { FIELD_ICONS, SECTIONS } from './catalog'
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -156,11 +161,22 @@ function fieldIcon(key: string): string {
   return 'fa-circle'
 }
 
+const ENVIRONMENT_TREND_GROUPS: TrendGroup[] = ['temperature', 'humidity']
+
 export function UpsInfoPage() {
+  const timezone = useAppStore((state) => state.bootstrap?.timezone ?? 'UTC')
+  const [draftPeriod, setDraftPeriod] = useState<PeriodSelection>(createDefaultPeriodSelection)
+  const [period, setPeriod] = useState<PeriodSelection>(createDefaultPeriodSelection)
   const activeTargetId = useAppStore((state) => state.activeTargetId)
   const monitoringProfile = useAppStore((state) => state.bootstrap?.monitoring.monitoring_profile ?? 'single')
   const [data, setData] = useState<Record<string, unknown>>({})
   const [isLoading, setIsLoading] = useState(true)
+
+  const { data: deviceDetails } = useQuery({
+    queryKey: deviceDetailsKey(activeTargetId),
+    queryFn: () => getDeviceDetails(activeTargetId),
+    refetchInterval: 15_000,
+  })
 
   useEffect(() => {
     let mounted = true
@@ -250,9 +266,18 @@ export function UpsInfoPage() {
         <div className="page_title">
           <h1>UPS Information</h1>
         </div>
+        <div className="page_actions">
+          <PeriodCompactControl
+            value={draftPeriod}
+            displayValue={period}
+            onChange={setDraftPeriod}
+            onApply={setPeriod}
+          />
+        </div>
       </div>
 
       <div className="stats_grid ups_info_grid">
+        {deviceDetails ? <DeviceInfoCards details={deviceDetails} targetId={activeTargetId} /> : null}
         {cards}
         {cards.length === 0 && isLoading ? (
           <div className="stat_card ups_info_card">
@@ -264,6 +289,8 @@ export function UpsInfoPage() {
           </div>
         ) : null}
       </div>
+
+      <DeviceTrendsPanel groups={ENVIRONMENT_TREND_GROUPS} period={period} timezone={timezone} targetId={activeTargetId} />
     </div>
   )
 }

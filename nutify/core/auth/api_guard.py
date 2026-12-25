@@ -10,7 +10,13 @@ from collections.abc import Iterable
 
 from flask import jsonify, request
 
-from . import is_admin, is_auth_disabled, is_authenticated, is_login_configured
+from . import (
+    current_user_has_permission,
+    is_admin,
+    is_auth_disabled,
+    is_authenticated,
+    is_login_configured,
+)
 
 
 _PUBLIC_ALWAYS_PATHS = frozenset(
@@ -50,6 +56,7 @@ _ADMIN_ONLY_PREFIXES = (
     '/api/ntfy/',
     '/api/telegram/',
     '/api/webhook/',
+    '/api/notifications/',
     '/nut_config/api/',
 )
 
@@ -59,11 +66,27 @@ _ADMIN_ONLY_EXACT = frozenset(
         '/api/settings',
         '/api/settings/reload',
         '/api/settings/log',
+        '/api/device/profile',
+        '/api/energy/tariff',
         '/api/upsrw/set',
         '/api/upsrw/clear-history',
         '/api/logs',
     }
 )
+
+
+# Sections whose API needs the same permission as their page.
+_PERMISSION_PREFIXES = {
+    '/api/upscmd/': 'command',
+}
+
+
+def _required_permission(path: str) -> str | None:
+    normalized = str(path or '').strip()
+    for prefix, permission in _PERMISSION_PREFIXES.items():
+        if normalized.startswith(prefix):
+            return permission
+    return None
 
 
 def _is_guarded_path(path: str) -> bool:
@@ -116,6 +139,13 @@ def classify_route_access(path: str, methods: Iterable[str] | None):
     if _is_guarded_path(normalized_path):
         if _is_admin_only_path(normalized_path, normalized_methods):
             return ('admin', 'Admin only', 'Requires authenticated admin session')
+        permission = _required_permission(normalized_path)
+        if permission:
+            return (
+                'permission',
+                f'Permission: {permission}',
+                'Requires authenticated user with page permission',
+            )
         if _is_setup_bootstrap_path(normalized_path):
             return (
                 'session',
@@ -156,6 +186,10 @@ def register_api_request_guard(app):
         if _is_admin_only_path(request_path, {request.method}):
             if not is_admin():
                 return jsonify({'error': 'Admin privileges required'}), 403
+
+        permission = _required_permission(request_path)
+        if permission and not current_user_has_permission(permission):
+            return jsonify({'error': f'Permission required: {permission}'}), 403
 
         return None
 

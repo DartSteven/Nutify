@@ -34,11 +34,8 @@ import logging
 import datetime
 import traceback
 from pathlib import Path
-import platform
 import pytz
-import sqlite3
-from sqlalchemy import text, inspect
-import json
+from sqlalchemy import inspect
 
 # Add the application directory to sys.path to allow imports
 APP_DIR = str(Path(__file__).resolve().parent.parent.parent)
@@ -49,6 +46,7 @@ from core.multi_nut.target_scope import apply_target_scope, resolve_settings_tar
 from core.multi_nut.storage_snapshots import extract_metric, get_latest_target_snapshot, infer_error_status
 from core.events.time_utils import utc_now
 from core.events.event_sanity import describe_inconsistent_power_event, is_recent_snapshot
+from core.upsmon.event_dedupe import claim_event, resolve_dedupe_window
 
 # Get SECRET_KEY from environment before any imports
 SECRET_KEY = os.environ.get('SECRET_KEY')
@@ -99,8 +97,9 @@ try:
     from core import create_app
     from core.template_loader import configure_template_loader
     from core.mail.mail import EmailNotifier
-    from core.db.ups import db, UPSEvent
-    from core.logger import mail_logger as logger, database_logger
+    from core.settings import get_server_name
+    from core.db.ups import db
+    from core.logger import mail_logger as logger
     from core.notifications import (
         build_mail_template_data_from_card,
         build_notification_card,
@@ -108,12 +107,14 @@ try:
         normalize_event_code,
         render_ntfy_text_from_card,
         render_telegram_text_from_card,
+        setting_event_type,
     )
+    from core.notifications.cards import EVENT_CATALOG
+    from core.notifications.delay import get_notification_delay, wait_until_confirmed
 
     # Import ntfy notification system
     try:
         from core.extranotifs.ntfy import NtfyNotifier
-        from core.extranotifs.ntfy.db import get_ntfy_model, get_default_config
         HAS_NTFY = True
     except ImportError:
         logger.warning("Ntfy notification module not available")
@@ -129,17 +130,15 @@ try:
 
     # Import webhook notification system
     try:
-        from core.extranotifs.webhook import WebhookNotifier
         from core.extranotifs.webhook.webhook import send_event_notification as send_webhook_notification
         HAS_WEBHOOK = True
     except ImportError:
         logger.warning("Webhook notification module not available")
         HAS_WEBHOOK = False
 
-    from core.db.ups import get_ups_model, get_static_model
     from core.db.ups.utils import ups_config
     from core.db.model_classes import init_model_classes, register_models_for_global_access
-    from core.mail import get_mail_config_model, get_notification_settings_model
+    from core.mail import get_mail_config_model
 
     # Initialize Flask app
     app = create_app()
@@ -183,7 +182,7 @@ def log_message(message, is_debug=False):
             timestamp = datetime.datetime.now(app.CACHE_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S")
             f.write(f"[{timestamp}] {message}\n")
             f.flush()
-    except Exception as e:
+    except Exception:
         # Don't fail if we can't write to this file
         pass
 
@@ -326,11 +325,11 @@ def _resolve_target_name(target_id, ups_name):
     return (str(ups_name or "").split("@", 1)[0] or "UPS").strip()
 
 
-def build_unified_notification_card_for_event(ups_name, event_type, target_id=None):
+def build_unified_notification_card_for_event(ups_name, event_type, target_id=None, live_metrics=None):
     """Build one canonical notification card shared by all channels for this event."""
     normalized_event = normalize_event_code(event_type)
     now_local = datetime.datetime.now(app.CACHE_TIMEZONE)
-    ups_info = get_detailed_ups_info(ups_name, target_id=target_id) or {}
+    ups_info = get_detailed_ups_info(ups_name, target_id=target_id, live_metrics=live_metrics) or {}
 
     runtime_seconds = _to_float(ups_info.get("battery_runtime"))
     if runtime_seconds is None:
@@ -400,7 +399,7 @@ def parse_input_args(args):
         # === COMMUNICATION EVENTS ===
         # Handle "Communications with UPS ups@host lost" format
         if "Communications with UPS" in message and "lost" in message:
-            log_message(f"DEBUG: Detected communication lost format", True)
+            log_message("DEBUG: Detected communication lost format", True)
             comm_lost_match = re.search(r"Communications with UPS ([^\s]+) lost", message)
             if comm_lost_match:
                 ups_name = comm_lost_match.group(1)
@@ -410,7 +409,7 @@ def parse_input_args(args):
         
         # Handle "Communications restored with UPS ups@host" format
         if "Communications restored with UPS" in message:
-            log_message(f"DEBUG: Detected communication restored format", True)
+            log_message("DEBUG: Detected communication restored format", True)
             comm_restored_match = re.search(r"Communications restored with UPS ([^\s]+)", message)
             if comm_restored_match:
                 ups_name = comm_restored_match.group(1)
@@ -420,7 +419,7 @@ def parse_input_args(args):
         
         # Handle "No communication with UPS ups@host" format
         if "No communication with UPS" in message:
-            log_message(f"DEBUG: Detected no communication format", True)
+            log_message("DEBUG: Detected no communication format", True)
             nocomm_match = re.search(r"No communication with UPS ([^\s]+)", message)
             if nocomm_match:
                 ups_name = nocomm_match.group(1)
@@ -430,7 +429,7 @@ def parse_input_args(args):
         
         # Handle "Parent process died - shutting down UPS ups@host" format
         if "Parent process died" in message:
-            log_message(f"DEBUG: Detected parent process died format", True)
+            log_message("DEBUG: Detected parent process died format", True)
             noparent_match = re.search(r"Parent process died.*UPS ([^\s]+)", message)
             if noparent_match:
                 ups_name = noparent_match.group(1)
@@ -441,7 +440,7 @@ def parse_input_args(args):
         # === SHUTDOWN EVENTS ===
         # Handle "System was shutdown by UPS ups@host" format
         if "System was shutdown by UPS" in message:
-            log_message(f"DEBUG: Detected system shutdown format", True)
+            log_message("DEBUG: Detected system shutdown format", True)
             shutdown_match = re.search(r"System was shutdown by UPS ([^\s]+)", message)
             if shutdown_match:
                 ups_name = shutdown_match.group(1)
@@ -537,26 +536,7 @@ def parse_input_args(args):
         first_event = normalize_event_code(first_token)
         second_event = normalize_event_code(second_token)
 
-        known_events = {
-            "ONLINE",
-            "ONBATT",
-            "LOWBATT",
-            "FSD",
-            "SHUTDOWN",
-            "COMMOK",
-            "COMMBAD",
-            "REPLBATT",
-            "NOCOMM",
-            "NOPARENT",
-            "CAL",
-            "TRIM",
-            "BOOST",
-            "OFF",
-            "OVERLOAD",
-            "BYPASS",
-            "NOBATT",
-            "DATAOLD",
-        }
+        known_events = set(EVENT_CATALOG) | {"NOBATT", "DATAOLD"}
 
         if first_event in known_events and second_event not in known_events:
             log_message(
@@ -595,9 +575,10 @@ def get_enabled_notifications(event_type, target_id=None):
     """
     try:
         # Use ORM model to query enabled notifications
+        setting_code = setting_event_type(event_type)
         notifications_query = NotificationSettingsModel.query.filter_by(
             enabled=True,
-            event_type=event_type.upper()
+            event_type=setting_code
         )
         if hasattr(NotificationSettingsModel, 'target_id'):
             notifications_query = apply_target_scope(
@@ -611,7 +592,7 @@ def get_enabled_notifications(event_type, target_id=None):
             try:
                 notifications = NotificationSettingsModel.query.filter_by(
                     enabled=True,
-                    event_type=event_type.upper(),
+                    event_type=setting_code,
                     target_id=int(target_id),
                 ).all()
             except Exception:
@@ -981,88 +962,83 @@ def get_source_ip(target_id=None):
     # Default to localhost
     return "127.0.0.1"
 
-def close_previous_events(ups_name, current_time, target_id=None):
+def close_previous_events(ups_name, current_event):
     """
-    Close any open events for the specified UPS by setting their end timestamp.
-    
+    Close the open events of a UPS that precede the event just stored.
+
     Args:
-        ups_name: Name of the UPS
-        current_time: Current timestamp to use as end time
-        
+        ups_name: UPS identifier reported by upsmon
+        current_event: Stored event row, which stays open
+
     Returns:
         int: Number of events closed
     """
     try:
-        # Find open events (where timestamp_utc_end is NULL)
-        open_events_query = UPSEventModel.query.filter_by(
-            ups_name=ups_name,
-            timestamp_utc_end=None
+        # The poller stores the bare UPS name, upsmon reports ups@host
+        known_names = {ups_name, str(ups_name).split('@', 1)[0]}
+        query = UPSEventModel.query.filter(
+            UPSEventModel.ups_name.in_(known_names),
+            UPSEventModel.timestamp_utc_end.is_(None),
+            UPSEventModel.id < current_event.id,
         )
         if hasattr(UPSEventModel, 'target_id'):
-            if target_id is None:
-                open_events_query = open_events_query.filter(UPSEventModel.target_id.is_(None))
+            if current_event.target_id is None:
+                query = query.filter(UPSEventModel.target_id.is_(None))
             else:
-                open_events_query = open_events_query.filter(UPSEventModel.target_id == int(target_id))
-        open_events = open_events_query.all()
-        
-        count = 0
+                query = query.filter(UPSEventModel.target_id == current_event.target_id)
+
+        open_events = query.all()
         for event in open_events:
-            event.timestamp_utc_end = current_time
-            count += 1
-            
-        if count > 0:
+            event.timestamp_utc_end = current_event.timestamp_utc
+        if open_events:
             db.session.commit()
-            log_message(f"Closed {count} previous events for {ups_name}")
-            
-        return count
+            log_message(f"Closed {len(open_events)} previous events for {ups_name}")
+        return len(open_events)
     except Exception as e:
         log_message(f"ERROR: Failed to close previous events: {e}")
         return 0
 
-def store_event_in_database(ups_name, event_type, target_id=None):
+def store_event_in_database(ups_name, event_type, target_id=None, metrics_target_id=None):
     """
-    Store the event in the database
-    
+    Store the event unless the poller already handled the same transition
+
     Args:
         ups_name: Name of the UPS
         event_type: Type of event
-        
+        target_id: Settings scope of the event
+        metrics_target_id: Monitored target, used to size the duplicate window
+
     Returns:
-        bool: True if successful, False otherwise
+        bool: False when the event is already handled, True otherwise. A database
+        failure also returns True, because the notification must still be sent.
     """
     try:
-        # Store event timestamps as aware UTC to avoid DST/local offset drift.
-        now = utc_now().replace(microsecond=0)
-        
-        # Close any previous events for this UPS
-        close_previous_events(ups_name, now, target_id=target_id)
-        
-        # Get source IP
-        source_ip = get_source_ip(target_id=target_id)
-        
-        # Create new event using ORM model
+        now = utc_now()
         event_kwargs = dict(
             timestamp_utc=now,
             timestamp_utc_begin=now,
             ups_name=ups_name,
             event_type=event_type,
             event_message=f"UPS {ups_name} event: {event_type}",
-            source_ip=source_ip,
+            source_ip=get_source_ip(target_id=target_id),
             acknowledged=False
         )
         if hasattr(UPSEventModel, 'target_id'):
             event_kwargs['target_id'] = target_id
         event = UPSEventModel(**event_kwargs)
-        
-        db.session.add(event)
-        db.session.commit()
-        
+
+        if not claim_event(db.session, event, resolve_dedupe_window(metrics_target_id)):
+            log_message(f"Skipping {event_type} event for {ups_name}: already handled")
+            return False
+
+        close_previous_events(ups_name, event)
         log_message(f"Stored {event_type} event for {ups_name} in database (UTC: {now.isoformat()})")
         return True
-    
+
     except Exception as e:
+        db.session.rollback()
         log_message(f"ERROR: Failed to store event in database: {e}")
-        return False
+        return True
 
 def verify_email_config(target_id=None):
     """Verify that email configuration exists and is valid"""
@@ -1098,13 +1074,7 @@ def send_email_notification(ups_name, event_type, notification, target_id=None, 
         notification: Notification object with type and config_id
     """
     try:
-        # Import get_timezone function as a lambda to get app.CACHE_TIMEZONE
-        timezone_getter = lambda: app.CACHE_TIMEZONE
-        
         log_message("📧 Preparing to send email notification", True)
-        
-        # Import get_encryption_key directly - we already set SECRET_KEY properly
-        from core.mail.mail import get_encryption_key
         
         # Get UPS information
         ups_info = get_ups_info(ups_name, target_id=target_id)
@@ -1390,9 +1360,7 @@ def get_enabled_telegram_configs(event_type, target_id=None):
     try:
         from core.extranotifs.telegram.db import get_notification_settings, get_config_by_id
 
-        normalized_event = str(event_type or '').upper().strip()
-        if normalized_event == 'FSD':
-            normalized_event = 'SHUTDOWN'
+        normalized_event = setting_event_type(event_type)
 
         settings_map = get_notification_settings(target_id=target_id) or {}
         event_setting = settings_map.get(normalized_event, {})
@@ -1688,7 +1656,6 @@ def send_ntfy_notification(ups_name, event_type, config, target_id=None, notific
         priority = priority_map.get(event_type, config.get('priority', 3))
         
         # Create a NtfyNotifier instance using the config and send the notification
-        from core.extranotifs.ntfy.ntfy import NtfyNotifier
         # Log more detailed info about the notification being sent
         server = config.get('server', 'https://ntfy.sh')
         topic = config.get('topic', '')
@@ -1753,9 +1720,7 @@ def send_telegram_notification(ups_name, event_type, config, target_id=None, not
         ups_info['event_time'] = now.strftime('%H:%M:%S')
         message = format_ups_details(ups_name, ups_info, event_type)
 
-        normalized_event = str(event_type or '').upper().strip()
-        if normalized_event == 'FSD':
-            normalized_event = 'SHUTDOWN'
+        normalized_event = normalize_event_code(event_type)
 
         cfg = dict(config or {})
         cfg['server_name'] = get_server_name()
@@ -1772,12 +1737,14 @@ def send_telegram_notification(ups_name, event_type, config, target_id=None, not
         log_message(f"TRACEBACK: {traceback.format_exc()}", True)
         return {"success": False, "message": str(e)}
 
-def get_detailed_ups_info(ups_name, target_id=None):
+def get_detailed_ups_info(ups_name, target_id=None, live_metrics=None):
     """
     Get comprehensive UPS information from database using ORM
     
     Args:
         ups_name: Name of the UPS
+        target_id: Monitored target to read stored data from
+        live_metrics: Metrics read at the time of the event, which take precedence
         
     Returns:
         dict: Detailed UPS information
@@ -1916,6 +1883,9 @@ def get_detailed_ups_info(ups_name, target_id=None):
                     log_message(f"WARNING: Dynamic ORM query failed: {e}", True)
                     log_message(f"TRACEBACK: {traceback.format_exc()}", True)
         
+        # Stored snapshots are minute averages and may predate the event
+        ups_info.update({key: str(value) for key, value in (live_metrics or {}).items() if value is not None})
+
         # Ensure proper formatting of all values
         # Make sure battery charge has % symbol
         if 'battery_charge' in ups_info and not ups_info['battery_charge'].endswith('%'):
@@ -1995,17 +1965,6 @@ def format_ups_details(ups_info):
     """
     log_message(f"DEBUG: Formatting UPS details from: {ups_info}", True)
     
-    # Format the battery runtime from seconds to minutes if available
-    runtime_min = '0'
-    if 'battery_runtime' in ups_info:
-        runtime_str = ups_info['battery_runtime']
-        if isinstance(runtime_str, str) and runtime_str.isdigit():
-            runtime_min = str(int(runtime_str) // 60)
-        elif 'runtime_estimate' in ups_info:
-            runtime_str = ups_info['runtime_estimate']
-            if runtime_str.endswith(' min'):
-                runtime_min = runtime_str.replace(' min', '')
-    
     # Ensure battery charge has % symbol
     battery_charge = ups_info.get('battery_charge', '0')
     if not battery_charge.endswith('%'):
@@ -2069,7 +2028,7 @@ def format_ups_details(ups_info):
     device_location = ups_info.get('device_location', '')
     
     device_section = [
-        f"📱 DEVICE INFO:",
+        "📱 DEVICE INFO:",
         f"  Model: {device_model}",
         f"  Serial: {device_serial}"
     ]
@@ -2085,7 +2044,7 @@ def format_ups_details(ups_info):
     
     # Power information section
     power_section = [
-        f"⚡ POWER INFO:",
+        "⚡ POWER INFO:",
         f"  Status: {ups_info.get('ups_status', 'Unknown')}"
     ]
     
@@ -2100,7 +2059,7 @@ def format_ups_details(ups_info):
     
     # Battery information section
     battery_section = [
-        f"🔋 BATTERY INFO:",
+        "🔋 BATTERY INFO:",
         f"  Charge: {battery_charge}"
     ]
     
@@ -2127,7 +2086,7 @@ def format_ups_details(ups_info):
     # Event information section if we have date and time
     if ups_info.get('event_date') and ups_info.get('event_time'):
         event_section = [
-            f"📅 EVENT INFO:",
+            "📅 EVENT INFO:",
             f"  Date: {ups_info.get('event_date')}",
             f"  Time: {ups_info.get('event_time')}"
         ]
@@ -2147,9 +2106,11 @@ def process_ups_event(ups_name, event_type):
         metrics_target_id = resolve_target_id_for_ups_name(ups_name)
         target_id = resolve_settings_target_id(metrics_target_id)
         normalized_event = normalize_event_code(event_type)
+        live_metrics = None
         if metrics_target_id is not None:
             metrics, metrics_are_current = _load_power_event_sanity_metrics(metrics_target_id)
             if metrics_are_current:
+                live_metrics = metrics
                 skip_reason = describe_inconsistent_power_event(normalized_event, metrics)
                 if skip_reason:
                     logger.warning(
@@ -2161,17 +2122,37 @@ def process_ups_event(ups_name, event_type):
                     )
                     return True
 
+        # Store event in database first
+        if not store_event_in_database(
+            ups_name,
+            normalized_event,
+            target_id=target_id,
+            metrics_target_id=metrics_target_id,
+        ):
+            return True
+
         unified_card = build_unified_notification_card_for_event(
             ups_name,
             event_type,
             target_id=metrics_target_id,
+            live_metrics=live_metrics,
         )
 
-        # Store event in database first
-        if not store_event_in_database(ups_name, event_type, target_id=target_id):
-            logger.error("Failed to store event in database")
-            return False
-            
+        # upsmon runs this script in a separate process, so waiting here blocks nothing.
+        delay = get_notification_delay(metrics_target_id)
+        if delay and not wait_until_confirmed(db.session, UPSEventModel, normalized_event, target_id, delay):
+            log_message(f"Notification for {normalized_event} on {ups_name} skipped: shorter than {delay} seconds")
+            return True
+
+        if metrics_target_id is not None:
+            try:
+                from core.extranotifs.webpush import send_event_notification as send_webpush_notification
+
+                result = send_webpush_notification(normalized_event, metrics_target_id, unified_card)
+                log_message(f"Web Push: {result.get('message')}", True)
+            except Exception as webpush_exc:
+                log_message(f"ERROR: Failed to send Web Push notification: {webpush_exc}")
+
         # Get enabled email notifications
         notifications = get_enabled_notifications(normalized_event, target_id=target_id)
         
@@ -2264,7 +2245,11 @@ def process_ups_event(ups_name, event_type):
                 
                 webhook_event_data = build_webhook_event_data_from_card(
                     unified_card,
-                    fallback_ups_info=get_detailed_ups_info(ups_name, target_id=target_id),
+                    fallback_ups_info=get_detailed_ups_info(
+                        ups_name,
+                        target_id=metrics_target_id,
+                        live_metrics=live_metrics,
+                    ),
                 )
                 result = send_webhook_notification(
                     normalized_event,
@@ -2362,17 +2347,12 @@ def main():
             "REPLBATT": f"WARNING: UPS '{ups_name}' - Battery needs replacing",
             "NOCOMM": f"WARNING: UPS '{ups_name}' - No communication for extended period",
             "NOPARENT": f"WARNING: UPS '{ups_name}' - Parent process died",
-            "CAL": f"UPS '{ups_name}' - Calibration in progress",
-            "TRIM": f"UPS '{ups_name}' - Trimming incoming voltage",
-            "BOOST": f"UPS '{ups_name}' - Boosting incoming voltage",
-            "OFF": f"UPS '{ups_name}' - UPS is switched off",
-            "OVERLOAD": f"WARNING: UPS '{ups_name}' - UPS is overloaded",
-            "BYPASS": f"UPS '{ups_name}' - UPS is in bypass mode",
             "NOBATT": f"WARNING: UPS '{ups_name}' - UPS has no battery",
             "DATAOLD": f"WARNING: UPS '{ups_name}' - UPS data is too old"
         }
         
-        log_message(event_messages.get(event_type, f"UPS '{ups_name}' status: {event_type}"))
+        catalog_message = EVENT_CATALOG.get(event_type, {}).get('message', f"status: {event_type}")
+        log_message(event_messages.get(event_type, f"UPS '{ups_name}' - {catalog_message}"))
         
         # Process the event within app context
         with app.app_context():

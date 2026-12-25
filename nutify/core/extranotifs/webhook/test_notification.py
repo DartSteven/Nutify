@@ -2,9 +2,7 @@
 Test script for Discord webhook notifications
 """
 import sys
-import os
 import json
-import datetime
 from core.extranotifs.webhook.webhook import WebhookNotifier
 
 def test_discord_webhook(webhook_url, test_message="Test notification from Nutify"):

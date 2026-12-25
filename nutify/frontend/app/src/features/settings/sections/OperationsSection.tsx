@@ -11,6 +11,7 @@ import { getOperationSettings, saveOperationSettings } from '../../../lib/api/se
 import { getRenamerCatalog } from '../../../lib/api/multiNut'
 import { useAppStore } from '../../../store/appStore'
 import { OperationsComputationTable } from './operations/OperationsComputationTable'
+import { asNullableNumber } from '../../../lib/utils/numbers'
 
 type AlertState = {
   tone: 'success' | 'danger'
@@ -79,14 +80,6 @@ function dedupeStrings(values: string[]): string[] {
   return result
 }
 
-function toFiniteNumber(value: unknown): number | null {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed)) {
-    return null
-  }
-  return parsed
-}
-
 function readMetricValue(metrics: Record<string, unknown>, metricKey: string): number | null {
   const normalized = sanitizeMetricKey(metricKey)
   if (!normalized) {
@@ -103,7 +96,7 @@ function readMetricValue(metrics: Record<string, unknown>, metricKey: string): n
     if (!(key in metrics)) {
       continue
     }
-    const parsed = toFiniteNumber(metrics[key])
+    const parsed = asNullableNumber(metrics[key])
     if (parsed !== null) {
       return parsed
     }

@@ -4,17 +4,13 @@ This module provides functions to initialize the database properly
 using SQLAlchemy ORM.
 """
 
-import logging
-import os
 from sqlalchemy import text, inspect
-import time
-from flask import current_app
 import pytz
 
 from .integrity import check_database_integrity
 from .db_patch import ensure_provider_render_mode_schema
 from core.logger import system_logger as logger
-from core.db.model_classes import init_model_classes, register_models_for_global_access
+from core.db.model_classes import init_model_classes
 
 def get_app_timezone():
     """
@@ -106,28 +102,17 @@ def _get_latest_row(model, *order_columns):
     return query.first()
 
 
-def _notification_event_types():
-    """Return canonical notification event names."""
-    try:
-        from core.mail.mail import EmailNotifier
-
-        events = [str(item).strip().upper() for item in EmailNotifier.EVENT_TYPES if str(item).strip()]
-        if events:
-            return sorted(set(events))
-    except Exception as exc:
-        logger.debug(f"Could not load notification event map from mail module: {exc}")
-
-    return [
-        'ONLINE',
-        'ONBATT',
-        'LOWBATT',
-        'COMMOK',
-        'COMMBAD',
-        'SHUTDOWN',
-        'REPLBATT',
-        'NOCOMM',
-        'NOPARENT',
-    ]
+def _default_notification_row(NotificationSettings, target_id, event_type, existing_rows):
+    """Build a disabled row; forced shutdown starts from the shutdown choice it was split from."""
+    row = NotificationSettings(target_id=target_id, event_type=event_type, enabled=False)
+    shutdown_row = existing_rows.get('SHUTDOWN')
+    if event_type == 'FSD' and shutdown_row is not None:
+        for column in (
+            'enabled', 'id_email', 'ntfy_enabled', 'id_ntfy',
+            'telegram_enabled', 'id_telegram', 'webhook_enabled', 'id_webhook',
+        ):
+            setattr(row, column, getattr(shutdown_row, column))
+    return row
 
 
 def synchronize_master_control_and_variable_scopes(db):
@@ -264,7 +249,8 @@ def synchronize_master_control_and_variable_scopes(db):
     # - multi profile: strictly target-scoped rows, no NULL scope records
     # - single profile: keep NULL scope records as canonical
     if NotificationSettings is not None and hasattr(NotificationSettings, 'target_id'):
-        notification_events = _notification_event_types()
+        from core.notifications.event_types import NOTIFICATION_EVENT_TYPES
+
         valid_target_ids = set(target_ids)
 
         def _collect_rows_for_scope(scope_target_id):
@@ -290,16 +276,10 @@ def synchronize_master_control_and_variable_scopes(db):
                         continue
                     by_event[event_type] = row
 
-                for event_type in notification_events:
+                for event_type in NOTIFICATION_EVENT_TYPES:
                     if event_type in by_event:
                         continue
-                    session.add(
-                        NotificationSettings(
-                            target_id=int(target_id),
-                            event_type=event_type,
-                            enabled=False,
-                        )
-                    )
+                    session.add(_default_notification_row(NotificationSettings, int(target_id), event_type, by_event))
 
                 for duplicate in duplicates:
                     session.delete(duplicate)
@@ -326,16 +306,10 @@ def synchronize_master_control_and_variable_scopes(db):
                     continue
                 by_event[event_type] = row
 
-            for event_type in notification_events:
+            for event_type in NOTIFICATION_EVENT_TYPES:
                 if event_type in by_event:
                     continue
-                session.add(
-                    NotificationSettings(
-                        target_id=None,
-                        event_type=event_type,
-                        enabled=False,
-                    )
-                )
+                session.add(_default_notification_row(NotificationSettings, None, event_type, by_event))
 
             for duplicate in duplicates:
                 session.delete(duplicate)
@@ -370,7 +344,7 @@ def init_database(app, db):
         
         # Step 1: Initialize ORM models
         logger.info("📦 Step 1: Initializing ORM models...")
-        models_dict = init_models(db, get_app_timezone())
+        init_models(db, get_app_timezone())
         
         # Explicitly attach models to db.ModelClasses namespace for global access
         if not hasattr(db, 'ModelClasses'):
@@ -419,7 +393,7 @@ def init_database(app, db):
         logger.info("🔍 Step 5: CHECKING DATABASE INTEGRITY")
         logger.info("=" * 50)
         
-        integrity_results = check_database_integrity(db)
+        check_database_integrity(db)
         logger.info("✅ Database integrity check completed")
         
         # Step 6: Initialize default configurations and settings

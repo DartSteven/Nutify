@@ -6,21 +6,13 @@ Implements core runtime logic and helpers used by this feature.
 from flask import jsonify, request, current_app
 import json
 import ipaddress
-from .settings import (
-    LOG, LOG_LEVEL, LOG_WERKZEUG
-)
-from .db.ups import (
-    db, data_lock, get_ups_data, get_supported_value, get_ups_model,
-    create_static_model
-)
+from .db.ups import get_ups_data, get_ups_model, create_static_model
 from .mail import (
     register_mail_api_routes
 )
-from .upsmon import handle_nut_event, get_event_history, get_events_table, acknowledge_event
 from .events.api_events import register_api_routes as register_events_api_routes
 import os
 from datetime import datetime
-import pytz
 from core.logger import web_logger as logger
 from .upscmd.api_upscmd import register_api_routes as register_upscmd_api_routes
 from .upsrw.api_upsrw import register_api_routes as register_upsrw_api_routes
@@ -28,37 +20,6 @@ from .infoapi import register_api_routes as register_infoapi_routes
 from flask_socketio import emit
 logger.info("�� Initializing api")
 
-
-def get_historical_data(start_time, end_time):
-    try:
-        UPSData = get_ups_model()
-        logger.debug(f"Querying data from {start_time} to {end_time}")
-        data = UPSData.query.filter(
-            UPSData.timestamp_utc.between(start_time, end_time)
-        ).order_by(UPSData.timestamp_utc.asc()).all()
-        logger.debug(f"Found {len(data)} records")
-        result = []
-        for entry in data:
-            try:
-                nominal_power = entry.ups_realpower_nominal if entry.ups_realpower_nominal is not None else 960
-                load = entry.ups_load if entry.ups_load is not None else 0
-                calculated_power = (nominal_power * load) / 100
-                item = {
-                    'timestamp': entry.timestamp_utc.isoformat(),
-                    'input_voltage': float(entry.input_voltage if entry.input_voltage is not None else 0),
-                    'power': float(calculated_power),
-                    'energy': float(calculated_power),
-                    'battery_charge': float(entry.battery_charge if entry.battery_charge is not None else 0)
-                }
-                result.append(item)
-            except (ValueError, TypeError, AttributeError) as e:
-                logger.error(f"Error processing record {entry.id}: {e}")
-                continue
-        logger.debug(f"Processed {len(result)} valid records")
-        return result
-    except Exception as e:
-        logger.error(f"Error retrieving historical data: {e}")
-        return []
 
 # Add SETTINGS_DIR
 SETTINGS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'instance', 'settings')
@@ -118,27 +79,6 @@ def register_api_routes(app):
             
             # Access CACHE_TIMEZONE through app
             current_time = datetime.now(app.CACHE_TIMEZONE)
-
-            # Special handling for ups_realpower_days
-            if column == 'ups_realpower_days':
-                UPSDynamicData = get_ups_model()
-                # Query to find the last non-null and non-zero value
-                last_value = UPSDynamicData.query\
-                    .filter(UPSDynamicData.ups_realpower_days.isnot(None))\
-                    .filter(UPSDynamicData.ups_realpower_days != 0)\
-                    .order_by(UPSDynamicData.timestamp_utc.desc())\
-                    .first()
-                
-                if last_value:
-                    value = getattr(last_value, column)
-                    timestamp = format_datetime_tz(last_value.timestamp_utc).isoformat()
-                    return jsonify({
-                        'success': True,
-                        'data': {
-                            column: float(value),
-                            'timestamp': timestamp
-                        }
-                    })
 
             # If the requested column is timestamp, return the current timestamp
             if column == 'timestamp':
@@ -342,18 +282,14 @@ def register_api_routes(app):
         """
         try:
             remote_ip = str(request.remote_addr or '').strip()
-            forwarded_ip = str(request.headers.get('X-Forwarded-For') or '').split(',', 1)[0].strip()
+            forwarded_ip = str(request.headers.get('X-Forwarded-For') or '').strip()
 
-            trusted_local = False
-            for candidate in (remote_ip, forwarded_ip):
-                if not candidate:
-                    continue
-                try:
-                    if ipaddress.ip_address(candidate).is_loopback:
-                        trusted_local = True
-                        break
-                except ValueError:
-                    continue
+            # Internal callers connect directly. A forwarding header means that the request came
+            # through a proxy, and its content can be chosen by the client.
+            try:
+                trusted_local = not forwarded_ip and ipaddress.ip_address(remote_ip).is_loopback
+            except ValueError:
+                trusted_local = False
 
             if not trusted_local:
                 current_app.logger.warning(
@@ -385,7 +321,7 @@ def register_api_routes(app):
                 # Also emit as a regular cache update with the flag set
                 emit('cache_update', data, namespace='/', broadcast=True)
                 
-                current_app.logger.info(f"Forwarded USB disconnect event to WebSocket clients")
+                current_app.logger.info("Forwarded USB disconnect event to WebSocket clients")
             else:
                 # For other events, just forward them as is
                 emit(event_type, data, namespace='/', broadcast=True)
@@ -440,4 +376,4 @@ def get_realpower_hrs(dynamic_data):
         
     except Exception as e:
         logger.error(f"Error in get_realpower_hrs: {str(e)}")
-        return 0.0 
+        return 0.0

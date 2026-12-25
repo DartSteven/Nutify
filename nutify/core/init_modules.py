@@ -5,11 +5,6 @@ This module initializes all the core components of the application,
 including the database, the connection monitor, and other services.
 """
 
-import logging
-import threading
-import time
-from datetime import datetime
-
 from core.logger import system_logger as logger
 
 def init_connection_monitor():

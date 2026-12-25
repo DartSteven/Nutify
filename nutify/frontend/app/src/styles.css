@@ -1568,7 +1568,7 @@ form {
     margin-top: .25rem;
     align-items: stretch;
     grid-auto-rows: 1fr;
-    grid-template-columns: repeat(3, minmax(0, 1fr))
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr))
 }
 
 .voltage_insight_card,
@@ -1689,17 +1689,9 @@ form {
     }
 }
 
-@media(max-width:1300px) {
-    .voltage_insights_grid,
-    .battery_insights_grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr))
-    }
-}
-
 @media(max-width:1080px) {
     .voltage_insights_grid,
     .battery_insights_grid {
-        grid-template-columns: 1fr;
         grid-auto-rows: auto
     }
 
@@ -3130,830 +3122,6 @@ body.dark .log-details {
     min-height: 100%
 }
 
-/* FONT_AWESOME: icon font classes generated from FA build */
-.fab,
-.fas {
-    --_fa-family: var(--fa-family, var(--fa-style-family, "Font Awesome 7 Free"));
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    display: var(--fa-display, inline-block);
-    font-family: var(--_fa-family);
-    font-feature-settings: normal;
-    font-style: normal;
-    font-synthesis: none;
-    font-variant: normal;
-    font-weight: var(--fa-style, 900);
-    line-height: 1;
-    text-align: center;
-    text-rendering: auto;
-    width: var(--fa-width, 1.25em)
-}
-
-:is(.fas, .fab):before {
-    content: var(--fa)/""
-}
-
-@supports not (content:"" /"") {
-    :is(.fas, .fab):before {
-        content: var(--fa)
-    }
-}
-
-.fa-fw {
-    --fa-width: 1.25em
-}
-
-.fa-spin {
-    animation-delay: var(--fa-animation-delay, 0s);
-    animation-direction: var(--fa-animation-direction, normal)
-}
-
-.fa-spin {
-    animation-name: fa-spin;
-    animation-duration: var(--fa-animation-duration, 2s);
-    animation-iteration-count: var(--fa-animation-iteration-count, infinite);
-    animation-timing-function: var(--fa-animation-timing, linear)
-}
-
-@media(prefers-reduced-motion:reduce) {
-    .fa-spin {
-        animation: none !important;
-        transition: none !important
-    }
-}
-
-@keyframes fa-beat {
-
-    0%,
-    90% {
-        transform: scale(1)
-    }
-
-    45% {
-        transform: scale(var(--fa-beat-scale, 1.25))
-    }
-}
-
-@keyframes fa-bounce {
-    0% {
-        transform: scale(1) translateY(0)
-    }
-
-    10% {
-        transform: scale(var(--fa-bounce-start-scale-x, 1.1), var(--fa-bounce-start-scale-y, .9)) translateY(0)
-    }
-
-    30% {
-        transform: scale(var(--fa-bounce-jump-scale-x, .9), var(--fa-bounce-jump-scale-y, 1.1)) translateY(var(--fa-bounce-height, -.5em))
-    }
-
-    50% {
-        transform: scale(var(--fa-bounce-land-scale-x, 1.05), var(--fa-bounce-land-scale-y, .95)) translateY(0)
-    }
-
-    57% {
-        transform: scale(1) translateY(var(--fa-bounce-rebound, -.125em))
-    }
-
-    64% {
-        transform: scale(1) translateY(0)
-    }
-
-    to {
-        transform: scale(1) translateY(0)
-    }
-}
-
-@keyframes fa-fade {
-    50% {
-        opacity: var(--fa-fade-opacity, .4)
-    }
-}
-
-@keyframes fa-beat-fade {
-
-    0%,
-    to {
-        opacity: var(--fa-beat-fade-opacity, .4);
-        transform: scale(1)
-    }
-
-    50% {
-        opacity: 1;
-        transform: scale(var(--fa-beat-fade-scale, 1.125))
-    }
-}
-
-@keyframes fa-flip {
-    50% {
-        transform: rotate3d(var(--fa-flip-x, 0), var(--fa-flip-y, 1), var(--fa-flip-z, 0), var(--fa-flip-angle, -180deg))
-    }
-}
-
-@keyframes fa-shake {
-    0% {
-        transform: rotate(-15deg)
-    }
-
-    4% {
-        transform: rotate(15deg)
-    }
-
-    8%,
-    24% {
-        transform: rotate(-18deg)
-    }
-
-    12%,
-    28% {
-        transform: rotate(18deg)
-    }
-
-    16% {
-        transform: rotate(-22deg)
-    }
-
-    20% {
-        transform: rotate(22deg)
-    }
-
-    32% {
-        transform: rotate(-12deg)
-    }
-
-    36% {
-        transform: rotate(12deg)
-    }
-
-    40%,
-    to {
-        transform: rotate(0)
-    }
-}
-
-@keyframes fa-spin {
-    0% {
-        transform: rotate(0)
-    }
-
-    to {
-        transform: rotate(1turn)
-    }
-}
-
-.fa-hashtag {
-    --fa: "#"
-}
-
-.fa-dollar-sign {
-    --fa: "$"
-}
-
-.fa-plus {
-    --fa: "+"
-}
-
-.fa-at {
-    --fa: "@"
-}
-
-.fa-franc-sign {
-    --fa: ""
-}
-
-.fa-home-user {
-    --fa: ""
-}
-
-.fa-bug-slash {
-    --fa: ""
-}
-
-.fa-plug-circle-bolt {
-    --fa: ""
-}
-
-.fa-search {
-    --fa: ""
-}
-
-.fa-star {
-    --fa: ""
-}
-
-.fa-user {
-    --fa: ""
-}
-
-.fa-check {
-    --fa: ""
-}
-
-.fa-times {
-    --fa: ""
-}
-
-.fa-power-off {
-    --fa: ""
-}
-
-.fa-cog {
-    --fa: ""
-}
-
-.fa-home {
-    --fa: ""
-}
-
-.fa-clock {
-    --fa: ""
-}
-
-.fa-download {
-    --fa: ""
-}
-
-.fa-redo {
-    --fa: ""
-}
-
-.fa-sync {
-    --fa: ""
-}
-
-.fa-lock {
-    --fa: ""
-}
-
-.fa-volume-down {
-    --fa: ""
-}
-
-.fa-volume-up {
-    --fa: ""
-}
-
-.fa-barcode {
-    --fa: ""
-}
-
-.fa-tag {
-    --fa: ""
-}
-
-.fa-tags {
-    --fa: ""
-}
-
-.fa-list {
-    --fa: ""
-}
-
-.fa-circle-half-stroke {
-    --fa: ""
-}
-
-.fa-tint {
-    --fa: ""
-}
-
-.fa-edit {
-    --fa: ""
-}
-
-.fa-play {
-    --fa: ""
-}
-
-.fa-stop {
-    --fa: ""
-}
-
-.fa-circle-xmark,
-.fa-times-circle {
-    --fa: ""
-}
-
-.fa-check-circle,
-.fa-circle-check {
-    --fa: ""
-}
-
-.fa-circle-info,
-.fa-info-circle {
-    --fa: ""
-}
-
-.fa-arrow-left {
-    --fa: ""
-}
-
-.fa-arrow-right {
-    --fa: ""
-}
-
-.fa-arrow-down {
-    --fa: ""
-}
-
-.fa-exclamation-circle {
-    --fa: ""
-}
-
-.fa-leaf {
-    --fa: ""
-}
-
-.fa-eye {
-    --fa: ""
-}
-
-.fa-exclamation-triangle,
-.fa-triangle-exclamation {
-    --fa: ""
-}
-
-.fa-calendar-alt {
-    --fa: ""
-}
-
-.fa-random {
-    --fa: ""
-}
-
-.fa-chevron-down {
-    --fa: ""
-}
-
-.fa-folder-open {
-    --fa: ""
-}
-
-.fa-key {
-    --fa: ""
-}
-
-.fa-cogs {
-    --fa: ""
-}
-
-.fa-globe {
-    --fa: ""
-}
-
-.fa-wrench {
-    --fa: ""
-}
-
-.fa-link {
-    --fa: ""
-}
-
-.fa-cloud {
-    --fa: ""
-}
-
-.fa-save {
-    --fa: ""
-}
-
-.fa-table {
-    --fa: ""
-}
-
-.fa-magic {
-    --fa: ""
-}
-
-.fa-money-bill {
-    --fa: ""
-}
-
-.fa-envelope {
-    --fa: ""
-}
-
-.fa-undo {
-    --fa: ""
-}
-
-.fa-bolt {
-    --fa: ""
-}
-
-.fa-cloud-download-alt {
-    --fa: ""
-}
-
-.fa-stethoscope {
-    --fa: ""
-}
-
-.fa-bell {
-    --fa: ""
-}
-
-.fa-coffee {
-    --fa: ""
-}
-
-.fa-spinner {
-    --fa: ""
-}
-
-.fa-circle {
-    --fa: ""
-}
-
-.fa-terminal {
-    --fa: ""
-}
-
-.fa-code {
-    --fa: ""
-}
-
-.fa-location-arrow {
-    --fa: ""
-}
-
-.fa-code-branch {
-    --fa: ""
-}
-
-.fa-eraser {
-    --fa: ""
-}
-
-.fa-calendar {
-    --fa: ""
-}
-
-.fa-euro-sign {
-    --fa: ""
-}
-
-.fa-pound-sign {
-    --fa: ""
-}
-
-.fa-rupee-sign {
-    --fa: ""
-}
-
-.fa-yen-sign {
-    --fa: ""
-}
-
-.fa-ruble-sign {
-    --fa: ""
-}
-
-.fa-won-sign {
-    --fa: ""
-}
-
-.fa-file-alt {
-    --fa: ""
-}
-
-.fa-language {
-    --fa: ""
-}
-
-.fa-child {
-    --fa: ""
-}
-
-.fa-database {
-    --fa: ""
-}
-
-.fa-file-code {
-    --fa: ""
-}
-
-.fa-paper-plane {
-    --fa: ""
-}
-
-.fa-history {
-    --fa: ""
-}
-
-.fa-sliders-h {
-    --fa: ""
-}
-
-.fa-plug {
-    --fa: ""
-}
-
-.fa-wifi {
-    --fa: ""
-}
-
-.fa-trash {
-    --fa: ""
-}
-
-.fa-chart-line {
-    --fa: ""
-}
-
-.fa-toggle-off {
-    --fa: ""
-}
-
-.fa-toggle-on {
-    --fa: ""
-}
-
-.fa-server {
-    --fa: ""
-}
-
-.fa-battery-full {
-    --fa: ""
-}
-
-.fa-battery-three-quarters {
-    --fa: ""
-}
-
-.fa-battery-half {
-    --fa: ""
-}
-
-.fa-battery-quarter {
-    --fa: ""
-}
-
-.fa-battery-empty {
-    --fa: ""
-}
-
-.fa-balance-scale {
-    --fa: ""
-}
-
-.fa-tv {
-    --fa: ""
-}
-
-.fa-industry {
-    --fa: ""
-}
-
-.fa-stop-circle {
-    --fa: ""
-}
-
-.fa-address-card {
-    --fa: ""
-}
-
-.fa-user-circle {
-    --fa: ""
-}
-
-.fa-id-card {
-    --fa: ""
-}
-
-.fa-thermometer-half {
-    --fa: ""
-}
-
-.fa-microchip {
-    --fa: ""
-}
-
-.fa-sign-out-alt {
-    --fa: ""
-}
-
-.fa-sign-in-alt {
-    --fa: ""
-}
-
-.fa-pen {
-    --fa: ""
-}
-
-.fa-exchange-alt,
-.fa-right-left {
-    --fa: ""
-}
-
-.fa-desktop {
-    --fa: ""
-}
-
-.fa-map-marker-alt {
-    --fa: ""
-}
-
-.fa-shield-alt {
-    --fa: ""
-}
-
-.fa-box {
-    --fa: ""
-}
-
-.fa-vial {
-    --fa: ""
-}
-
-.fa-weight {
-    --fa: ""
-}
-
-.fa-user-cog {
-    --fa: ""
-}
-
-.fa-user-edit {
-    --fa: ""
-}
-
-.fa-user-shield {
-    --fa: ""
-}
-
-.fa-user-tag {
-    --fa: ""
-}
-
-.fa-users-cog {
-    --fa: ""
-}
-
-.fa-broom {
-    --fa: ""
-}
-
-.fa-memory {
-    --fa: ""
-}
-
-.fa-file-download {
-    --fa: ""
-}
-
-.fa-fingerprint {
-    --fa: ""
-}
-
-.fa-car-battery {
-    --fa: ""
-}
-
-.fa-layer-group {
-    --fa: ""
-}
-
-.fa-gauge-high,
-.fa-tachometer-alt {
-    --fa: ""
-}
-
-.fa-volume-mute {
-    --fa: ""
-}
-
-.fa-dog {
-    --fa: ""
-}
-
-.fa-network-wired {
-    --fa: ""
-}
-
-.fa-calendar-day {
-    --fa: ""
-}
-
-.fa-compress-arrows-alt {
-    --fa: ""
-}
-
-.fa-tools {
-    --fa: ""
-}
-
-.fa-wave-square {
-    --fa: ""
-}
-
-:root {
-    --fa-family-brands: "Font Awesome 7 Brands";
-    --fa-font-brands: normal 400 1em/1 var(--fa-family-brands)
-}
-
-@font-face {
-    font-family: "Font Awesome 7 Brands";
-    font-style: normal;
-    font-weight: 400;
-    font-display: block;
-    src: url(/frontend-dist/assets/fa-brands-400-BP5tdqmh.woff2)
-}
-
-.fab {
-    --fa-family: var(--fa-family-brands);
-    --fa-style: 400
-}
-
-.fa-github {
-    --fa: ""
-}
-
-.fa-usb {
-    --fa: ""
-}
-
-:root {
-    --fa-font-regular: normal 400 1em/1 var(--fa-family-classic)
-}
-
-@font-face {
-    font-family: "Font Awesome 7 Free";
-    font-style: normal;
-    font-weight: 400;
-    font-display: block;
-    src: url(/frontend-dist/assets/fa-regular-400-nyy7hhHF.woff2)
-}
-
-:root {
-    --fa-family-classic: "Font Awesome 7 Free";
-    --fa-font-solid: normal 900 1em/1 var(--fa-family-classic);
-    --fa-style-family-classic: var(--fa-family-classic)
-}
-
-@font-face {
-    font-family: "Font Awesome 7 Free";
-    font-style: normal;
-    font-weight: 900;
-    font-display: block;
-    src: url(/frontend-dist/assets/fa-solid-900-DRAAbZTg.woff2)
-}
-
-.fas {
-    --fa-style: 900
-}
-
-.fas {
-    --fa-family: var(--fa-family-classic)
-}
-
-@font-face {
-    font-family: "Font Awesome 5 Brands";
-    font-display: block;
-    font-weight: 400;
-    src: url(/frontend-dist/assets/fa-brands-400-BP5tdqmh.woff2) format("woff2")
-}
-
-@font-face {
-    font-family: "Font Awesome 5 Free";
-    font-display: block;
-    font-weight: 900;
-    src: url(/frontend-dist/assets/fa-solid-900-DRAAbZTg.woff2) format("woff2")
-}
-
-@font-face {
-    font-family: "Font Awesome 5 Free";
-    font-display: block;
-    font-weight: 400;
-    src: url(/frontend-dist/assets/fa-regular-400-nyy7hhHF.woff2) format("woff2")
-}
-
-@font-face {
-    font-family: FontAwesome;
-    font-display: block;
-    src: url(/frontend-dist/assets/fa-solid-900-DRAAbZTg.woff2) format("woff2")
-}
-
-@font-face {
-    font-family: FontAwesome;
-    font-display: block;
-    src: url(/frontend-dist/assets/fa-brands-400-BP5tdqmh.woff2) format("woff2")
-}
-
-@font-face {
-    font-family: FontAwesome;
-    font-display: block;
-    src: url(/frontend-dist/assets/fa-regular-400-nyy7hhHF.woff2) format("woff2");
-    unicode-range: u+f003, u+f006, u+f014, u+f016-f017, u+f01a-f01b, u+f01d, u+f022, u+f03e, u+f044, u+f046, u+f05c-f05d, u+f06e, u+f070, u+f087-f088, u+f08a, u+f094, u+f096-f097, u+f09d, u+f0a0, u+f0a2, u+f0a4-f0a7, u+f0c5, u+f0c7, u+f0e5-f0e6, u+f0eb, u+f0f6-f0f8, u+f10c, u+f114-f115, u+f118-f11a, u+f11c-f11d, u+f133, u+f147, u+f14e, u+f150-f152, u+f185-f186, u+f18e, u+f190-f192, u+f196, u+f1c1-f1c9, u+f1d9, u+f1db, u+f1e3, u+f1ea, u+f1f7, u+f1f9, u+f20a, u+f247-f248, u+f24a, u+f24d, u+f255-f25b, u+f25d, u+f271-f274, u+f278, u+f27b, u+f28c, u+f28e, u+f29c, u+f2b5, u+f2b7, u+f2ba, u+f2bc, u+f2be, u+f2c0-f2c1, u+f2c3, u+f2d0, u+f2d2, u+f2d4, u+f2dc
-}
-
-@font-face {
-    font-family: FontAwesome;
-    font-display: block;
-    src: url(data:font/woff2;base64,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) format("woff2");
-    unicode-range: u+f041, u+f047, u+f065-f066, u+f07d-f07e, u+f080, u+f08b, u+f08e, u+f090, u+f09a, u+f0ac, u+f0ae, u+f0b2, u+f0d0, u+f0d6, u+f0e4, u+f0ec, u+f10a-f10b, u+f123, u+f13e, u+f148-f149, u+f14c, u+f156, u+f15e, u+f160-f161, u+f163, u+f175-f178, u+f195, u+f1f8, u+f219, u+f27a
-}
-
 /* TAILWIND_GENERATED: generated layers from Tailwind/Purge pipeline */
 @layer properties {
     @supports (((-webkit-hyphens:none)) and (not (margin-trim:inline))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))) {
@@ -4789,6 +3957,24 @@ body.dark .log-details {
     background: var(--bg-secondary);
     border: 1px solid var(--border-color);
     box-shadow: var(--shadow-md)
+}
+
+/* Chart export menu: ApexCharts hardcodes a white background */
+.apexcharts-canvas .apexcharts-menu {
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border-color: var(--border-color)
+}
+
+.apexcharts-canvas .apexcharts-menu .apexcharts-menu-item:hover {
+    color: var(--text-primary);
+    background: var(--hover-bg)
+}
+
+/* The chart background is only for exported images; cards provide it on screen */
+.apexcharts-canvas,
+.apexcharts-canvas .apexcharts-svg {
+    background: 0 0 !important
 }
 
 :root[data-theme=dark] .apexcharts-tooltip,
@@ -6703,30 +5889,12 @@ body {
     }
 }
 
-.CodeMirror {
+#config-editor-container .cm-editor {
+    height: 400px;
     border: 1px solid var(--border-color);
     border-radius: .5rem;
-    font-family: Monaco, Consolas, Courier New, monospace;
     font-size: 14px;
-    line-height: 1.5
-}
-
-:root[data-theme=dark] .CodeMirror {
-    border-color: var(--border-color);
-    background-color: var(--bg-tertiary) !important;
-    color: var(--text-primary) !important
-}
-
-:root[data-theme=light] .CodeMirror {
-    border-color: var(--border-color);
-    color: #333 !important;
-    background-color: #fff !important
-}
-
-/* ADVANCED_EDITOR: NUT config editor and docs panel */
-#advanced_editor_container .CodeMirror {
-    width: 100%;
-    height: 400px
+    overflow: hidden
 }
 
 .advanced_nut_config {
@@ -7772,6 +6940,105 @@ code {
     grid-template-columns: repeat(2, minmax(0, 1fr))
 }
 
+.charts_grid--two > :only-child {
+    grid-column: 1 / -1
+}
+
+.page_error {
+    display: grid;
+    grid-column: 1 / -1;
+    min-height: 60vh;
+    align-content: center;
+    justify-items: center;
+    gap: 1rem;
+    padding: 2rem;
+    text-align: center;
+    color: var(--text-primary)
+}
+
+.btn-primary:disabled {
+    opacity: .5;
+    cursor: not-allowed
+}
+
+.page_stack {
+    display: grid;
+    gap: 1rem
+}
+
+.card_stack {
+    display: grid;
+    gap: 1rem;
+    min-width: 0
+}
+
+.card_stack h2,
+.report_hint {
+    margin: 0
+}
+
+.report_hint {
+    color: var(--text-secondary)
+}
+
+.field_grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: .9rem
+}
+
+.field_grid .is-wide {
+    grid-column: span 2
+}
+
+.response_preview {
+    max-height: 340px;
+    margin: 0;
+    padding: 1rem;
+    overflow: auto;
+    font-size: .8rem
+}
+
+.report_presets,
+.action_row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6rem
+}
+
+.report_table {
+    overflow-x: auto
+}
+
+@media(max-width:560px) {
+    .field_grid .is-wide {
+        grid-column: auto
+    }
+}
+
+.chart_empty {
+    display: grid;
+    height: 100%;
+    margin: 0;
+    place-items: center;
+    color: var(--text-secondary)
+}
+
+.events_empty {
+    padding: 1.5rem !important;
+    text-align: center;
+    color: var(--text-secondary)
+}
+
+.report_preview {
+    width: 100%;
+    height: 520px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: #ffffff
+}
+
 
 /* RESPONSIVE_RULES: global responsive overrides */
 @media(max-width:768px) {
@@ -7802,12 +7069,7 @@ code {
         grid-template-columns: repeat(2, 1fr)
     }
 
-    .sidebar {
-        width: 56px
-    }
-
     .page {
-        margin-left: 56px;
         padding: 60px .5rem .5rem
     }
 }
@@ -8499,14 +7761,16 @@ code {
 }
 
 @media(max-width:1024px) {
+    .sidebar {
+        width: 56px
+    }
+
     .header_top {
-        left: 0
+        left: 56px
     }
 
     .main-content {
-        width: 100%;
-        max-width: 100%;
-        margin-left: 0;
+        margin-left: 56px;
         padding-bottom: 1rem;
         padding-left: 1rem;
         padding-right: 1rem;
@@ -8518,13 +7782,62 @@ code {
     }
 
     .header_top-status_bar {
-        padding: var(--topbar-bar-padding-y)var(--topbar-bar-padding-x)
+        padding: var(--topbar-bar-padding-y)var(--topbar-bar-padding-x);
+        /* Containing block for the fixed target menu below */
+        transform: translateZ(0)
+    }
+
+    /* The status row scrolls sideways so that every value stays reachable */
+    .header_top-status_info {
+        scrollbar-width: thin;
+        overflow-x: auto
+    }
+
+    .header_top-status_info > * {
+        flex: 0 0 auto
+    }
+
+    /* A fixed menu is not clipped by the scrolling row */
+    .header_target_selector_menu {
+        position: fixed
     }
 }
 
 @media(max-width:767px) {
     .header_top {
         left: 0
+    }
+
+    .main-content {
+        margin-left: 0;
+        padding-bottom: 72px
+    }
+
+    /* The sidebar becomes a bottom bar on phones */
+    .sidebar {
+        border-top: 1px solid var(--border-color);
+        width: 100%;
+        height: 56px;
+        padding-top: 0;
+        top: auto;
+        bottom: 0
+    }
+
+    .sidebar-logo,
+    .nav-item .nav-label {
+        display: none
+    }
+
+    .sidebar-nav {
+        flex-direction: row;
+        gap: .25rem;
+        padding: 0 .5rem;
+        overflow-x: auto
+    }
+
+    .nav-item {
+        flex: 0 0 48px;
+        height: 100%
     }
 
     .page {

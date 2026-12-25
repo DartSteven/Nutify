@@ -4,9 +4,7 @@ Implements core runtime logic and helpers used by this feature.
 """
 
 import requests
-import json
 import logging
-from flask import current_app
 
 from core.logger import system_logger
 from core.notifications import (
@@ -140,7 +138,7 @@ class NtfyNotifier:
             
             # Send notification
             url = f"{self.server}/{self.topic}"
-            logger.debug(f"Sending ntfy notification to {url} with auth: {bool(auth)}")
+            logger.debug(f"Sending ntfy notification to {self.server} with auth: {bool(auth)}")
             delivery_mode = "text"
             used_text_fallback = False
 
@@ -245,7 +243,12 @@ class NtfyNotifier:
             "SHUTDOWN": "sos,warning",
             "REPLBATT": "wrench,battery",
             "NOCOMM": "no_entry,warning",
-            "NOPARENT": "ghost"
+            "NOPARENT": "ghost",
+            "FSD": "sos,warning",
+            "OFF": "warning,electric_plug",
+            "OVER": "warning,electric_plug",
+            "BYPASS": "warning",
+            "ALARM": "rotating_light",
         }
         return event_tags.get(event_type, "")
 
@@ -338,7 +341,7 @@ def send_event_notification(event_type, message, target_id=None, notification_ca
         config = get_config_for_event(normalized_event, target_id=target_id)
         if not config:
             logger.debug("No Ntfy configuration enabled for event %s target_id=%s", normalized_event, target_id)
-            return {"success": False, "message": f"No configuration enabled for {normalized_event}"}
+            return {"success": False, "skipped": True, "message": f"No configuration enabled for {normalized_event}"}
 
         logger.debug(
             "Using Ntfy config ID %s for %s notification (target_id=%s)",

@@ -6,7 +6,6 @@ Defines API endpoints and response handlers for this feature domain.
 from flask import Blueprint, jsonify, request, current_app
 from core.auth import require_admin
 import os
-import json
 from .settings import get_logger, parse_value
 
 logger = get_logger('options')

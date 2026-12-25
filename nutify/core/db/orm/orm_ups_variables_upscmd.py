@@ -6,7 +6,6 @@ This module defines the SQLAlchemy ORM model for the ups_variables_upscmd table.
 from datetime import datetime
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
 import pytz
-from flask import current_app
 
 # These will be set during initialization
 db = None

@@ -14,7 +14,6 @@ import { useAppStore } from '../../store/appStore'
 import { MultiUpsLocationNetworkChart } from './MultiUpsLocationNetworkChart'
 import {
   ALL_LOCATIONS,
-  asNumber,
   asRecord,
   asText,
   channelBadge,
@@ -31,6 +30,7 @@ import {
   type OverviewRow,
   type RuntimeRow,
 } from './multiUpsSupport'
+import { asNullableNumber } from '../../lib/utils/numbers'
 
 export function MultiUpsPage() {
   const navigate = useNavigate()
@@ -141,10 +141,10 @@ export function MultiUpsPage() {
       const locationLabel = normalizeLocationValue(target.location)
       const locationLatitude = normalizeCoordinate(target.location_latitude, -90, 90)
       const locationLongitude = normalizeCoordinate(target.location_longitude, -180, 180)
-      const batteryValue = status.isOnline ? asNumber(lookupMetric(metricSources, 'battery_charge')) : null
-      const runtimeValue = status.isOnline ? asNumber(lookupMetric(metricSources, 'battery_runtime')) : null
-      const powerValue = status.isOnline ? asNumber(lookupMetric(metricSources, 'ups_realpower')) : null
-      const loadValue = status.isOnline ? asNumber(lookupMetric(metricSources, 'ups_load')) : null
+      const batteryValue = status.isOnline ? asNullableNumber(lookupMetric(metricSources, 'battery_charge')) : null
+      const runtimeValue = status.isOnline ? asNullableNumber(lookupMetric(metricSources, 'battery_runtime')) : null
+      const powerValue = status.isOnline ? asNullableNumber(lookupMetric(metricSources, 'ups_realpower')) : null
+      const loadValue = status.isOnline ? asNullableNumber(lookupMetric(metricSources, 'ups_load')) : null
       const healthState = resolveMapHealthState(status.rawStatus, status.isOnline, batteryValue)
 
       return {
@@ -423,7 +423,7 @@ export function MultiUpsPage() {
                       <td>{formatWatts(row.powerValue)}</td>
                       <td>{formatPercent(row.loadValue)}</td>
                       <td>{formatCost(summary)}</td>
-                      <td>{formatPercent(asNumber(summary.avg_load))}</td>
+                      <td>{formatPercent(asNullableNumber(summary.avg_load))}</td>
                       <td>
                         <div className="multi_channels_wrap">
                           {channelBadge('Mail', Boolean(channels.mail))}

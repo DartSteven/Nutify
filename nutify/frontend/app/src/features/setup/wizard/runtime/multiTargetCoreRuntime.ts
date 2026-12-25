@@ -315,7 +315,7 @@ export function registerMultiTargetCoreRuntime(ctx) {
     }
 
     const timezone = String(elements.multiTargetTimezone?.value || '').trim()
-    if (timezone && timezone !== 'UTC') {
+    if (timezone && timezone !== ctx.actions.getPreferredTimezone()) {
       return true
     }
 

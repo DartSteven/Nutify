@@ -5,7 +5,6 @@ This module provides a system to monitor the connection to the UPS/NUT server
 and handle connection failures gracefully with smart retry logic.
 """
 
-import logging
 import subprocess
 import threading
 import time
@@ -18,7 +17,19 @@ import json
 import socket
 
 from core.logger import system_logger as logger
-from core.settings import UPSC_BIN, UPSDRVCTL_BIN, UPSD_BIN, UPSMON_BIN, NUT_SCANNER_CMD, SERVER_HOST, SERVER_PORT, NUT_STOP_MONITOR_CMD, NUT_STOP_SERVER_CMD, NUT_STOP_DRIVER_CMD, NUT_START_DRIVER_CMD, NUT_START_SERVER_CMD, NUT_START_MONITOR_CMD, NUT_SERVICE_WAIT_TIME
+from core.settings import (
+    UPSC_BIN,
+    NUT_SCANNER_CMD,
+    SERVER_HOST,
+    SERVER_PORT,
+    NUT_STOP_MONITOR_CMD,
+    NUT_STOP_SERVER_CMD,
+    NUT_STOP_DRIVER_CMD,
+    NUT_START_DRIVER_CMD,
+    NUT_START_SERVER_CMD,
+    NUT_START_MONITOR_CMD,
+    NUT_SERVICE_WAIT_TIME,
+)
 from core.db.ups.utils import ups_config
 from core.events.notifier_path import get_ups_notifier_command_path
 
@@ -117,15 +128,6 @@ class ConnectionMonitor:
         self._check_thread.start()
         logger.info("🔌 UPS Connection monitoring thread started")
         return True
-    
-    def stop_monitoring(self):
-        """Stop the connection monitoring thread"""
-        self._stop_requested = True
-        if self._check_thread and self._check_thread.is_alive():
-            self._check_thread.join(timeout=5)
-            logger.info("🔌 UPS Connection monitoring thread stopped")
-            return True
-        return False
     
     def _monitoring_thread(self):
         """Main monitoring thread function"""
@@ -656,7 +658,6 @@ class ConnectionMonitor:
             commok_sent = False
             
             # Check if the UPS driver is running
-            driver_running = False
             ps_result = subprocess.run(
                 ["ps", "aux"], 
                 capture_output=True, 
@@ -668,7 +669,6 @@ class ConnectionMonitor:
                 ps_output = ps_result.stdout
                 if "usbhid-ups" in ps_output:
                     logger.info("✅ UPS driver is running")
-                    driver_running = True
                 else:
                     logger.warning("⚠️ UPS driver does not appear to be running")
             
@@ -751,57 +751,7 @@ class ConnectionMonitor:
                 
         except Exception as e:
             logger.error(f"❌ Error triggering COMMOK notification: {str(e)}")
-    
-    def _notify_container_restart_needed(self):
-        """
-        Notify the frontend that a container restart is needed for full USB reconnection
-        """
-        try:
-            restart_message = {
-                "event": "container_restart_needed",
-                "timestamp": datetime.now().isoformat(),
-                "message": "USB reconnection requires container restart",
-                "status": "RESTART_NEEDED"
-            }
-            
-            # Convert to JSON
-            json_message = json.dumps(restart_message)
-            
-            # Try to send to the local Socket.IO server
-            try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(1)  # 1 second timeout
-                
-                # Use the SERVER_HOST and SERVER_PORT from settings
-                sock.connect((SERVER_HOST, SERVER_PORT))
-                
-                http_msg = (
-                    f"POST /internal/ws_event HTTP/1.1\r\n"
-                    f"Host: {SERVER_HOST}:{SERVER_PORT}\r\n"
-                    f"Content-Type: application/json\r\n"
-                    f"Content-Length: {len(json_message)}\r\n"
-                    f"\r\n"
-                    f"{json_message}"
-                )
-                
-                sock.sendall(http_msg.encode())
-                sock.close()
-                logger.info("✅ Sent container restart needed notification to server")
-            except Exception as e:
-                logger.warning(f"⚠️ Could not send container restart WebSocket event: {str(e)}")
-                
-            # Also save to a status file that can be polled by the frontend
-            try:
-                status_path = os.path.join('/tmp', 'container_restart_needed.json')
-                with open(status_path, 'w') as f:
-                    json.dump(restart_message, f)
-                logger.debug(f"📄 Saved container restart notification to {status_path}")
-            except Exception as e:
-                logger.warning(f"⚠️ Failed to save container restart status file: {str(e)}")
-                
-        except Exception as e:
-            logger.error(f"❌ Error sending container restart notification: {str(e)}")
-    
+
     def is_connected(self):
         """
         Check if the connection is currently active
@@ -841,29 +791,6 @@ class ConnectionMonitor:
                 "current_downtime": current_downtime,
                 "last_state_change": self._last_state_change,
             }
-    
-    def get_recovery_status(self):
-        """
-        Get a short status string for recovery mode
-        
-        Returns:
-            str: Status message
-        """
-        with self._state_lock:
-            if self._connected:
-                return "Connected"
-                
-            if self._is_usb_disconnect:
-                return f"USB Disconnected (scanning for device)"
-                
-            if not self._in_recovery_mode:
-                return "Disconnected"
-                
-            if self._recovery_attempts < self._initial_retry_count:
-                return f"Initial recovery ({self._recovery_attempts}/{self._initial_retry_count})"
-            else:
-                minutes = (self._recovery_attempts - self._initial_retry_count) * self._extended_retry_interval // 60
-                return f"Extended recovery ({minutes} minutes)"
 
     def _send_usb_disconnect_event(self):
         """
@@ -922,14 +849,6 @@ class ConnectionMonitor:
 # Singleton instance
 connection_monitor = ConnectionMonitor()
 
-def check_ups_connection():
-    """
-    Standalone function to check UPS connection
-    
-    Returns:
-        bool: True if connected, False otherwise
-    """
-    return connection_monitor.check_connection()
 
 def is_ups_connected():
     """
@@ -949,14 +868,6 @@ def start_connection_monitoring():
     """
     return connection_monitor.start_monitoring()
 
-def stop_connection_monitoring():
-    """
-    Stop the UPS connection monitoring
-    
-    Returns:
-        bool: True if stopped, False otherwise
-    """
-    return connection_monitor.stop_monitoring()
 
 def get_ups_connection_status():
     """
@@ -965,4 +876,4 @@ def get_ups_connection_status():
     Returns:
         dict: Status information
     """
-    return connection_monitor.get_status() 
+    return connection_monitor.get_status()

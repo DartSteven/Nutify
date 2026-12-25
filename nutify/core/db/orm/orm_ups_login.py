@@ -3,10 +3,9 @@
 from datetime import datetime
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text
 from werkzeug.security import generate_password_hash, check_password_hash
-from typing import Optional, Dict, Any
+from typing import Optional, Dict
 import pytz
 import json
-from flask import current_app
 
 # These will be set during initialization
 db = None
@@ -196,22 +195,6 @@ class LoginAuth:
         permissions = self.get_permissions()
         return permissions.get(page, False)
 
-    def has_options_tab(self, tab: str) -> bool:
-        """Check if user has permission to access a specific options tab"""
-        if self.role == 'administrator':
-            return True  # Administrator always has access to all tabs
-        options_tabs = self.get_options_tabs()
-        return options_tabs.get(tab, False)
-
-    def can_access_settings(self) -> bool:
-        """Check if user can access settings based on options tabs configuration"""
-        if self.role == 'administrator':
-            return True  # Administrator always has access
-        
-        # For non-admin users, check if they have at least one options tab enabled
-        options_tabs = self.get_options_tabs()
-        return any(options_tabs.values())
-
     @classmethod
     def get_active_user(cls, username: str) -> Optional['LoginAuth']:
         """Get an active user by username"""
@@ -227,11 +210,6 @@ class LoginAuth:
             if logger:
                 logger.debug(f"🔐 Login configuration check failed (table may not exist): {str(e)}")
             return False
-
-    @classmethod
-    def get_first_active_user(cls) -> Optional['LoginAuth']:
-        """Get the first active user (for single-user systems)"""
-        return cls.query.filter_by(is_active=True).first()
 
     @classmethod
     def create_user(cls, username: str, password: str, role: str = 'user', is_admin: bool = False) -> 'LoginAuth':
@@ -304,69 +282,6 @@ class LoginAuth:
             return False
 
     @classmethod
-    def reset_admin_password(cls, new_password: str, username: Optional[str] = None) -> bool:
-        """
-        Reset the admin password by updating or creating the primary admin user.
-
-        Args:
-            new_password: New plain text password
-            username: Optional username to set for the admin user
-
-        Returns:
-            bool: True if password was reset successfully, False otherwise
-        """
-        if not new_password:
-            if logger:
-                logger.warning("🔐 Admin password reset requested with empty password")
-            return False
-
-        try:
-            user = cls.query.filter_by(id=1).first()
-            if not user and username:
-                user = cls.query.filter_by(username=username).first()
-
-            if not user:
-                user = cls(
-                    username=username or 'admin',
-                    role='administrator',
-                    is_admin=True,
-                    is_active=True
-                )
-                user.set_password(new_password)
-                user.set_permissions(user.get_default_permissions())
-                user.set_options_tabs(user.get_default_options_tabs())
-
-                from core.db.ups import db
-                db.session.add(user)
-                db.session.commit()
-                if logger:
-                    logger.info("🔐 Created primary admin user via password reset")
-                return True
-
-            user.set_password(new_password)
-            if username:
-                user.username = username
-            user.is_active = True
-            user.is_admin = True
-            user.role = 'administrator'
-            if not user.permissions:
-                user.set_permissions(user.get_default_permissions())
-            if not user.options_tabs:
-                user.set_options_tabs(user.get_default_options_tabs())
-            user.updated_at = datetime.now(pytz.UTC)
-
-            from core.db.ups import db
-            db.session.commit()
-            if logger:
-                logger.info("🔐 Reset password for primary admin user")
-            return True
-        except Exception as e:
-            from core.db.ups import db
-            db.session.rollback()
-            if logger:
-                logger.error(f"🔐 Error resetting admin password: {str(e)}")
-            return False
-    @classmethod
     def authenticate_user(cls, username: str, password: str) -> Optional['LoginAuth']:
         """
         Authenticate user with username and password.
@@ -398,37 +313,6 @@ class LoginAuth:
                 logger.warning(f"🔐 Failed authentication attempt for user: {username}")
             return None
 
-    @classmethod
-    def deactivate_user(cls, username: str) -> bool:
-        """
-        Deactivate a user (soft delete).
-        
-        Args:
-            username: Username to deactivate
-            
-        Returns:
-            bool: True if user was deactivated, False if user not found
-        """
-        user = cls.get_active_user(username)
-        if not user:
-            return False
-        
-        user.is_active = False
-        user.updated_at = datetime.now(pytz.UTC)
-        
-        try:
-            from core.db.ups import db
-            db.session.commit()
-            if logger:
-                logger.info(f"🔐 Deactivated user: {username}")
-            return True
-        except Exception as e:
-            from core.db.ups import db
-            db.session.rollback()
-            if logger:
-                logger.error(f"🔐 Error deactivating user {username}: {str(e)}")
-            return False
-    
     @classmethod
     def delete_user(cls, username: str) -> bool:
         """

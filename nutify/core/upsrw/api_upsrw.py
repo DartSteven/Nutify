@@ -33,7 +33,7 @@ def register_api_routes(app):
     @require_auth_json
     def api_upsrw_list():
         """API to get the list of variables"""
-        variables = get_ups_variables()
+        variables = get_ups_variables(target_id=_resolve_target_scope_id())
         return jsonify({
             'success': True,
             'variables': variables

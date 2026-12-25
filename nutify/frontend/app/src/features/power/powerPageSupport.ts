@@ -4,6 +4,8 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
+import { asNullableNumber, asNumber } from '../../lib/utils/numbers'
+
 export type MetricStats = {
   min: number
   max: number
@@ -20,22 +22,6 @@ export type Point = {
 export type ApexPoint = {
   x: number
   y: number
-}
-
-export function asNumber(value: unknown, fallback = 0) {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return fallback
-  }
-  return numeric
-}
-
-export function asNullableNumber(value: unknown) {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return null
-  }
-  return numeric
 }
 
 export function asRecord(value: unknown): Record<string, unknown> {

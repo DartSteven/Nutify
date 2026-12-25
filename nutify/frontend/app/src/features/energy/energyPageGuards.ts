@@ -22,13 +22,3 @@ export function parseHasHourData(payload: unknown): boolean {
   return false
 }
 
-export function notifyRealtimeModeEnforced() {
-  const notifyFn = (window as Window & { notify?: (text: string, level: string, timeout?: number) => void }).notify
-  if (typeof notifyFn === 'function') {
-    notifyFn(
-      'Real Time mode enforced: waiting for 1 hour of data collection. You can switch to other modes from the time range menu.',
-      'warning',
-      5000,
-    )
-  }
-}

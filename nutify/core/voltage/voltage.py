@@ -7,63 +7,11 @@ from datetime import datetime, timedelta
 from sqlalchemy import func
 import pytz
 from core.logger import voltage_logger as logger
-from core.db.ups import (
-    db, get_ups_data, get_historical_data, get_supported_value, get_ups_model
-)
+from core.db.ups import get_ups_model
 from core.settings import parse_time_format
 from flask import current_app
 
 logger.info("🔌 Initializing voltage")
-
-def get_available_voltage_metrics():
-    """
-    Discovers which voltage-related metrics are available from the UPS
-    Returns: dict with available metrics and their latest values
-    """
-    try:
-        UPSDynamicData = get_ups_model()
-        available_metrics = {}
-        
-        # List of possible voltage metrics
-        voltage_metrics = [
-            'input_voltage', 'input_voltage_nominal',
-            'output_voltage', 'output_voltage_nominal',
-            'ups_load',
-            'input_current', 'output_current',
-            'input_frequency', 'output_frequency',
-            'input_transfer_low', 'input_transfer_high',
-            'input_sensitivity'
-        ]
-        
-        # Check which metrics are actually available and have data
-        for metric in voltage_metrics:
-            if hasattr(UPSDynamicData, metric):
-                latest = UPSDynamicData.query.filter(
-                    getattr(UPSDynamicData, metric).isnot(None)
-                ).order_by(UPSDynamicData.timestamp_utc.desc()).first()
-                
-                if latest and getattr(latest, metric) is not None:
-                    raw_value = getattr(latest, metric)
-                    if metric == 'input_sensitivity':
-                        available_metrics[metric] = str(raw_value)
-                    else:
-                        try:
-                            available_metrics[metric] = float(raw_value)
-                        except (ValueError, TypeError):
-                            continue
-        
-        if hasattr(latest, 'ups_status'):
-            nut_status = str(latest.ups_status).split()[0]  # Take the first status code
-            available_metrics['ups_status'] = nut_status  # Ex: 'OL', 'OB', 'LB', etc.
-        
-        if hasattr(UPSDynamicData, 'ups_load'):
-            available_metrics['ups_load'] = latest.ups_load
-        
-        return available_metrics
-    
-    except Exception as e:
-        logger.error(f"Error getting available voltage metrics: {str(e)}")
-        return {}
 
 def get_voltage_stats(period='day', from_time=None, to_time=None):
     """

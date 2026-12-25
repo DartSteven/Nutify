@@ -4,14 +4,15 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
-import { asNumber, parseChartPoint, type EnergyBucketLevel, type EnergySeriesPoint } from './energyPageSupport'
+import { formatMoney } from '../../lib/utils/amounts'
+import { asNumber } from '../../lib/utils/numbers'
+import { parseChartPoint, type EnergyBucketLevel, type EnergySeriesPoint } from './energyPageSupport'
 
 type TrendChartOptionsInput = {
   mode: 'today' | 'day' | 'range'
   bucketLevel: EnergyBucketLevel
   timezone: string
   currencySymbol: string
-  pricePerKwh: number
   trendSeries: EnergySeriesPoint[]
   onBarSelect: (point: EnergySeriesPoint) => void
 }
@@ -24,7 +25,6 @@ type DetailChartOptionsInput = {
   level: EnergyBucketLevel
   timezone: string
   currencySymbol: string
-  pricePerKwh: number
   onBarSelect?: (point: EnergySeriesPoint) => void
 }
 
@@ -35,6 +35,12 @@ type ApexSelectionPayload = {
       series?: Array<{ data?: unknown[] }>
     }
   }
+}
+
+function formatCostWithEnergy(value: number, currencySymbol: string, context?: ApexSelectionPayload): string {
+  const cost = `${currencySymbol}${Number(value).toFixed(4)}`
+  const point = parseChartPoint(context?.w?.config?.series?.[0]?.data?.[Number(context.dataPointIndex ?? -1)])
+  return point?.energyWh === undefined ? cost : `${cost} (${(point.energyWh / 1000).toFixed(4)} kWh)`
 }
 
 function formatTime(value: number, timezone: string, options: Intl.DateTimeFormatOptions): string {
@@ -123,7 +129,6 @@ export function buildTrendChartOptions({
   bucketLevel,
   timezone,
   currencySymbol,
-  pricePerKwh,
   trendSeries,
   onBarSelect,
 }: TrendChartOptionsInput): Record<string, unknown> {
@@ -198,17 +203,14 @@ export function buildTrendChartOptions({
       },
       min: 0,
       forceNiceScale: true,
+      labels: { formatter: (value: number) => `${currencySymbol}${Number(value.toFixed(5))}` },
     },
     tooltip: {
       x: {
         formatter: (value: number) => formatBucketTooltip(value, timezone, bucketLevel),
       },
       y: {
-        formatter: (value: number) => {
-          const numeric = Number(value)
-          const energyKwh = pricePerKwh > 0 ? numeric / pricePerKwh : 0
-          return `${currencySymbol}${numeric.toFixed(4)} ( ${energyKwh.toFixed(4)} kWh )`
-        },
+        formatter: (value: number, context?: ApexSelectionPayload) => formatCostWithEnergy(value, currencySymbol, context),
       },
     },
     legend: {
@@ -252,7 +254,7 @@ export function buildDistributionChartOptions({
               fontSize: '16px',
               fontFamily: 'Helvetica, Arial, sans-serif',
               color: readableTextColor,
-              formatter: (value: number) => `${currencySymbol}${Number(value ?? 0).toFixed(2)}`,
+              formatter: (value: number) => formatMoney(Number(value ?? 0), currencySymbol),
             },
             total: {
               show: true,
@@ -260,7 +262,7 @@ export function buildDistributionChartOptions({
               color: readableTextColor,
               formatter: (chartContext: { globals?: { seriesTotals?: number[] } }) => {
                 const total = chartContext.globals?.seriesTotals?.reduce((acc, item) => acc + item, 0) ?? 0
-                return `${currencySymbol}${total.toFixed(2)}`
+                return formatMoney(total, currencySymbol)
               },
             },
           },
@@ -274,12 +276,12 @@ export function buildDistributionChartOptions({
       },
       formatter: (label: string, options: { w?: { globals?: { series?: number[] } }; seriesIndex: number }) => {
         const value = options.w?.globals?.series?.[options.seriesIndex] ?? 0
-        return `${label}: ${currencySymbol}${Number(value).toFixed(2)}`
+        return `${label}: ${formatMoney(Number(value), currencySymbol)}`
       },
     },
     tooltip: {
       y: {
-        formatter: (value: number) => `${currencySymbol}${Number(value ?? 0).toFixed(2)}`,
+        formatter: (value: number) => formatMoney(Number(value ?? 0), currencySymbol),
       },
     },
   }
@@ -289,7 +291,6 @@ export function buildDetailChartOptions({
   level,
   timezone,
   currencySymbol,
-  pricePerKwh,
   onBarSelect,
 }: DetailChartOptionsInput): Record<string, unknown> {
   const callbacks = onBarSelect
@@ -357,6 +358,7 @@ export function buildDetailChartOptions({
     yaxis: {
       min: 0,
       forceNiceScale: true,
+      labels: { formatter: (value: number) => `${currencySymbol}${Number(value.toFixed(5))}` },
       title: {
         text: 'Detailed Energy Cost',
       },
@@ -369,11 +371,7 @@ export function buildDetailChartOptions({
         formatter: (value: number) => formatBucketTooltip(value, timezone, level),
       },
       y: {
-        formatter: (value: number) => {
-          const numeric = Number(value)
-          const watt = pricePerKwh > 0 ? (numeric * 1000) / pricePerKwh : 0
-          return `${currencySymbol}${numeric.toFixed(4)} ( ${watt.toFixed(1)} W )`
-        },
+        formatter: (value: number, context?: ApexSelectionPayload) => formatCostWithEnergy(value, currencySymbol, context),
       },
     },
   }

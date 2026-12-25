@@ -5,31 +5,24 @@ Provides functions to read and write NUT configuration files and restart NUT ser
 
 import os
 import subprocess
-import re
-from typing import Dict, List, Tuple, Any, Optional
+from typing import Dict, List, Any
 import shutil
 from core.logger import system_logger as logger
 from datetime import datetime
 from core.settings import (
     NUT_CONF_DIR,
-    UPSDRVCTL_BIN,
-    UPSD_BIN,
-    UPSMON_BIN,
-    CERTFILE,
-    KEYFILE,
-    CERTPATH,
     CERTFILE_PATH,
     KEYFILE_PATH,
     CERTPATH_DIR,
-    NUT_START_DRIVER_CMD, 
-    NUT_START_SERVER_CMD, 
+    NUT_START_DRIVER_CMD,
+    NUT_START_SERVER_CMD,
     NUT_START_MONITOR_CMD,
-    NUT_STOP_DRIVER_CMD, 
-    NUT_STOP_SERVER_CMD, 
+    NUT_STOP_DRIVER_CMD,
+    NUT_STOP_SERVER_CMD,
     NUT_STOP_MONITOR_CMD,
     NUT_RUN_DIR,
     NUT_LOG_DIR,
-    NUT_STATE_DIR
+    NUT_STATE_DIR,
 )
 import time
 

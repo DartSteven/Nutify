@@ -1,7 +1,8 @@
 # Build stage
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.14-slim-trixie AS builder
 
 ENV NUT_VERSION=2.8.5
+ENV NUT_SHA256=18bf32e59eb764b13da3c4fa70384926d7fa584cb31d2fe7f137a570633eeec1
 
 # Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -22,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config && \
     cd /tmp && \
     wget https://github.com/networkupstools/nut/releases/download/v$NUT_VERSION/nut-$NUT_VERSION.tar.gz && \
+    echo "$NUT_SHA256  nut-$NUT_VERSION.tar.gz" | sha256sum -c - && \
     tar xfz nut-$NUT_VERSION.tar.gz && \
     cd nut-$NUT_VERSION && \
     # Ensure libtool files are up-to-date
@@ -78,7 +80,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
        rm -f /tmp/nut-$NUT_VERSION.tar.gz
 
 # Frontend build stage (React/Vite)
-FROM node:22-bookworm-slim AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS frontend-builder
 WORKDIR /app/nutify/frontend/app
 COPY nutify/frontend/app/package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -91,18 +93,19 @@ COPY nutify/frontend/app/src ./src
 RUN npm run build
 
 # Final stage
-FROM python:3.13-slim-bookworm
+FROM python:3.14-slim-trixie
 
    # Combine all setup commands in a single layer
-   RUN apt-get update && apt-get install -y --no-install-recommends \
+   # Upgrade first so that every build includes current Debian security fixes
+   RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
        dpkg-dev \
        libusb-1.0-0 \
        libltdl7 \
        msmtp \
        openssl \
        ca-certificates \
-       libsnmp40 \
-       libneon27 \
+       libsnmp40t64 \
+       libneon27t64 \
        libgd3 \
        procps \
        net-tools \
@@ -169,9 +172,12 @@ FROM python:3.13-slim-bookworm
 
    # Copy Python dependencies
    ENV PATH=/usr/local/bin:$PATH
+   ENV MPLCONFIGDIR=/app/.config/matplotlib
    COPY nutify/requirements.txt /tmp/
    RUN pip install --no-cache-dir --prefer-binary -r /tmp/requirements.txt && \
-       rm /tmp/requirements.txt
+       rm /tmp/requirements.txt && \
+       # Index the fonts now so that the first report is not delayed
+       python3 -c "import matplotlib.font_manager"
 
    # Copy scripts individually to ensure all are present
    COPY src/common.sh /usr/local/bin/
@@ -188,7 +194,11 @@ FROM python:3.13-slim-bookworm
    COPY src/start-services.sh /usr/local/bin/
    COPY src/generate-settings.sh /usr/local/bin/
    COPY nutify/ /app/nutify/
-   COPY nutify/config/settings_path.txt /app/nutify/config/settings_path.txt
+   # Published copies already hold the container paths in settings_path.txt.
+   RUN cd /app/nutify/config \
+    && if [ -f settings_path_Docker.txt ]; then mv settings_path_Docker.txt settings_path.txt; fi \
+    && rm -f settings_path_MACOS.txt \
+    && grep -Eq '^NUT_CONF_DIR[[:space:]]*=[[:space:]]*/etc/nut[[:space:]]*$' settings_path.txt
    COPY --from=frontend-builder /app/nutify/frontend/app/dist /app/nutify/frontend/app/dist
 
    # Set script permissions and create necessary directories

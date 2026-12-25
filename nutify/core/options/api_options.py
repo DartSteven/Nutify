@@ -6,9 +6,6 @@ Defines API endpoints and response handlers for this feature domain.
 from flask import Blueprint, jsonify, request, current_app, send_file
 import os
 import re
-import sys
-import tempfile
-import zipfile
 from datetime import datetime
 from datetime import timezone
 from .options import (
@@ -16,7 +13,7 @@ from .options import (
     backup_database,
     optimize_database,
     vacuum_database,
-    download_logs,
+    create_log_archive,
     get_system_info,
     get_filtered_logs,
     clear_logs,
@@ -28,7 +25,7 @@ from core.logger import options_logger as logger
 from core.db.ups import db, VariableConfig
 from core.settings import LOG, LOG_LEVEL, LOG_WERKZEUG, UPS_CONF_PATH
 from core.mail import test_notification, get_mail_config_model
-from core.multi_nut.target_scope import apply_target_scope, resolve_settings_target_id
+from core.multi_nut.target_scope import apply_target_scope, invalidate_profile_cache, resolve_settings_target_id
 from core.scripts.executor import run_shell_script
 from core.auth import require_admin
 import pytz
@@ -170,6 +167,24 @@ def api_get_logs():
     
     return jsonify(logs)
 
+def _send_log_archive(log_type, log_level, date_range):
+    """Send the filtered logs as a zip download."""
+    try:
+        archive = create_log_archive(log_type, log_level, date_range)
+    except Exception as e:
+        logger.error(f"Error creating log archive: {str(e)}")
+        return jsonify(success=False, message=f"Error creating zip file: {str(e)}"), 500
+    if archive is None:
+        return jsonify(success=False, message="No logs found"), 404
+    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    return send_file(
+        archive,
+        mimetype='application/zip',
+        as_attachment=True,
+        download_name=f'logs_{timestamp}.zip'
+    )
+
+
 @api_options.route('/logs/download', methods=['GET'])
 def api_download_logs():
     """API endpoint to download logs zip"""
@@ -177,18 +192,7 @@ def api_download_logs():
     log_level = request.args.get('level', 'all')
     date_range = request.args.get('date_range', 'all')
     
-    zip_path = download_logs(log_type, log_level, date_range)
-    
-    if zip_path:
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        return send_file(
-            zip_path,
-            as_attachment=True,
-            download_name=f'logs_{timestamp}.zip',
-            mimetype='application/zip'
-        )
-    
-    return jsonify({'error': 'No logs to download'}), 404
+    return _send_log_archive(log_type, log_level, date_range)
 
 @api_options.route('/logs/clear/<log_type>', methods=['DELETE'])
 def api_clear_logs(log_type):
@@ -735,7 +739,7 @@ def restart_application():
         response = jsonify(success=True, message="Application is restarting...")
         
         # Import necessary modules
-        import os, sys, gc, threading, multiprocessing
+        import os, sys, gc, multiprocessing
         
         # Force garbage collection to clean up resources
         gc.collect()
@@ -868,51 +872,7 @@ def download_logs():
     log_level = request.args.get('level', 'all')
     date_range = request.args.get('range', 'all')
     
-    # Get the log file metadata (without content)
-    logs_data = get_filtered_logs(
-        log_type=log_type, 
-        log_level=log_level, 
-        date_range=date_range,
-        return_metadata_only=True
-    )
-    
-    if not logs_data or not logs_data['files']:
-        return jsonify(success=False, message="No logs found"), 404
-    
-    tmp_zip = tempfile.NamedTemporaryFile(delete=False, suffix='.zip')
-    try:
-        with zipfile.ZipFile(tmp_zip, 'w') as zf:
-            for log_file in logs_data['files']:
-                file_path = log_file['path']
-                try:
-                    # Read the file content and filter by level if necessary
-                    with open(file_path, 'r') as f:
-                        content = f.read()
-                        
-                    # Filter by log level if specified
-                    if log_level != 'all':
-                        filtered_lines = []
-                        for line in content.splitlines():
-                            if re.search(f"\\b{log_level.upper()}\\b", line, re.I):
-                                filtered_lines.append(line)
-                        content = '\n'.join(filtered_lines)
-                    
-                    zf.writestr(log_file['name'], content)
-                except Exception as e:
-                    logger.error(f"Error adding log file {file_path} to zip: {str(e)}")
-                    continue
-        
-        # Generate a file name with timestamp
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        download_name = f'logs_{timestamp}.zip'
-        
-        return send_file(tmp_zip.name,
-                         mimetype='application/zip',
-                         as_attachment=True,
-                         download_name=download_name)
-    except Exception as e:
-        logger.error(f"Error creating log zip file: {str(e)}")
-        return jsonify(success=False, message=f"Error creating zip file: {str(e)}"), 500
+    return _send_log_archive(log_type, log_level, date_range)
 
 @api_options_compat.route('/api/settings/test-notification', methods=['POST'])
 def test_email_notification():
@@ -1005,9 +965,6 @@ def get_ups_json():
     """API endpoint to get UPS data as JSON for download"""
     try:
         from core.db.ups import get_ups_data
-        from datetime import datetime
-        import json
-        from flask import current_app
         
         # Get the UPS data
         ups_data = get_ups_data()
@@ -1201,6 +1158,7 @@ def update_initial_setup_options():
                 variable_row.ups_realpower_nominal = parsed_nominal
 
         db.session.commit()
+        invalidate_profile_cache()
         logger.info(
             "Updated master control and scoped setup options: server_name=%s, target_id=%s",
             master_row.server_name,

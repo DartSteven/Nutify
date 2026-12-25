@@ -4,7 +4,8 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
-import type { PeriodMode, PeriodSelection } from '../../components/PeriodToolbar'
+import { createRealtimeWindow, type PeriodMode, type PeriodSelection } from '../../components/PeriodToolbar'
+import { asNullableNumber, asNumber } from '../../lib/utils/numbers'
 
 export type CostDistribution = {
   morning: number
@@ -35,6 +36,7 @@ export type EnergyBucketLevel = 'month' | 'day' | 'hour' | 'minute'
 export type EnergySeriesPoint = {
   x: number
   y: number
+  energyWh?: number
   level?: EnergyBucketLevel
   nextLevel?: EnergyBucketLevel | null
   fromIso?: string
@@ -83,14 +85,6 @@ const CURRENCY_ICONS: Record<string, string> = {
   INR: 'fa-rupee-sign',
   RUB: 'fa-ruble-sign',
   KRW: 'fa-won-sign',
-}
-
-export function asNumber(value: unknown, fallback = 0): number {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return fallback
-  }
-  return numeric
 }
 
 function normalizeTimestampMs(value: unknown): number {
@@ -224,6 +218,7 @@ function parseSeriesPoint(value: unknown): EnergySeriesPoint | null {
     return null
   }
 
+  const energyWh = asNumber(row.energy_wh ?? row.energyWh, Number.NaN)
   const level = normalizeBucketLevel(row.level)
   const nextLevel = normalizeBucketLevel(row.next_level ?? row.nextLevel)
   const fromIso = String(row.from_iso ?? row.fromIso ?? '').trim() || undefined
@@ -233,6 +228,7 @@ function parseSeriesPoint(value: unknown): EnergySeriesPoint | null {
   return {
     x,
     y,
+    energyWh: Number.isFinite(energyWh) ? energyWh : undefined,
     level,
     nextLevel: nextLevel ?? null,
     fromIso,
@@ -300,19 +296,6 @@ export function buildTrendQuery(period: PeriodSelection): URLSearchParams {
   return buildPeriodQuery(period)
 }
 
-export function createRealtimeWindow() {
-  const now = new Date()
-  const start = new Date(now.getTime() - 5 * 60 * 1000)
-  const fromHours = String(start.getHours()).padStart(2, '0')
-  const fromMinutes = String(start.getMinutes()).padStart(2, '0')
-  const toHours = String(now.getHours()).padStart(2, '0')
-  const toMinutes = String(now.getMinutes()).padStart(2, '0')
-  return {
-    fromTime: `${fromHours}:${fromMinutes}`,
-    toTime: `${toHours}:${toMinutes}`,
-  }
-}
-
 export function createEmptySummary(currencyCode = 'EUR'): EnergySummary {
   const normalizedCode = normalizeCurrencyCode(currencyCode)
   return {
@@ -326,38 +309,22 @@ export function createEmptySummary(currencyCode = 'EUR'): EnergySummary {
   }
 }
 
+export function readRealtimePower(snapshot: Record<string, unknown>): number | null {
+  const watts = asNullableNumber(snapshot.ups_realpower) ?? asNullableNumber(snapshot.ups_power)
+  return watts === null ? null : Math.max(0, watts)
+}
+
 export function resolveRealtimeMetrics(
   snapshot: Record<string, unknown>,
-  fallback: RealtimeEnergyMetrics | null,
   pricePerKwh: number,
   co2Factor: number,
 ): RealtimeEnergyMetrics {
-  const directPowerCandidates = [snapshot.ups_realpower, snapshot.ups_power, snapshot.power]
-  let directPower = Number.NaN
-  for (const candidate of directPowerCandidates) {
-    const value = asNumber(candidate, Number.NaN)
-    if (Number.isFinite(value)) {
-      directPower = value
-      break
-    }
-  }
-  const directLoad = asNumber(snapshot.ups_load, NaN)
-
-  const powerWatts = Number.isFinite(directPower)
-    ? Math.max(0, directPower)
-    : Math.max(0, fallback?.powerWatts ?? 0)
-  const loadPercent = Number.isFinite(directLoad)
-    ? Math.max(0, Math.min(100, directLoad))
-    : Math.max(0, Math.min(100, fallback?.loadPercent ?? 0))
-
-  const normalizedPrice = Number.isFinite(pricePerKwh) ? Math.max(0, pricePerKwh) : 0
-  const normalizedCo2 = Number.isFinite(co2Factor) ? Math.max(0, co2Factor) : 0
-
+  const powerWatts = readRealtimePower(snapshot) ?? 0
   return {
     powerWatts,
-    loadPercent,
-    totalCost: (powerWatts / 1000) * normalizedPrice,
-    co2Kg: (powerWatts / 1000) * normalizedCo2,
+    loadPercent: Math.max(0, Math.min(100, asNumber(snapshot.ups_load))),
+    totalCost: (powerWatts / 1000) * pricePerKwh,
+    co2Kg: (powerWatts / 1000) * co2Factor,
   }
 }
 
@@ -369,10 +336,8 @@ export function formatEnergyMetric(totalEnergyWh: number, mode: PeriodMode): str
     return `${(totalEnergyWh / 1000).toFixed(2)} kW`
   }
 
-  if (totalEnergyWh < 1000) {
-    return `${totalEnergyWh.toFixed(1)} Wh`
-  }
-  return `${(totalEnergyWh / 1000).toFixed(2)} kWh`
+  const kilowattHours = totalEnergyWh / 1000
+  return `${kilowattHours.toFixed(kilowattHours < 1 ? 3 : 2)} kWh`
 }
 
 function fallbackWindowFromTimestamp(timestampMs: number, level: EnergyBucketLevel): EnergyDetailWindow {
@@ -456,38 +421,4 @@ export function buildNextDetailWindow(
   }
 
   return fallbackWindowFromTimestamp(point.x, fallbackLevel)
-}
-
-export function buildSyntheticDetailSeries(
-  windowData: EnergyDetailWindow,
-  snapshot: Record<string, unknown>,
-  pricePerKwh: number,
-): EnergySeriesPoint[] {
-  const startMs = normalizeTimestampMs(windowData.fromIso)
-  if (startMs <= 0 || windowData.level !== 'minute') {
-    return []
-  }
-
-  const directPower = asNumber(snapshot.ups_realpower ?? snapshot.ups_power, NaN)
-  const loadPercent = asNumber(snapshot.ups_load, NaN)
-  const nominalPower = asNumber(snapshot.ups_realpower_nominal, NaN)
-
-  let watts = directPower
-  if (!Number.isFinite(watts) || watts <= 0) {
-    if (Number.isFinite(loadPercent) && Number.isFinite(nominalPower) && nominalPower > 0) {
-      watts = (nominalPower * loadPercent) / 100
-    } else {
-      watts = 0
-    }
-  }
-
-  const normalizedRate = Number.isFinite(pricePerKwh) && pricePerKwh > 0 ? pricePerKwh : 0
-  const minuteCost = ((Math.max(0, watts) / 1000) * normalizedRate) / 60
-
-  return Array.from({ length: 60 }, (_, index) => ({
-    x: startMs + index * 60_000,
-    y: Number(minuteCost.toFixed(6)),
-    level: 'minute',
-    nextLevel: null,
-  }))
 }

@@ -81,6 +81,10 @@
   gap: 0.5rem;
 }
 
+.appearance-skins {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .appearance-options button {
   display: flex;
   min-height: 58px;

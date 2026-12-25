@@ -1,4 +1,4 @@
-"""Secure OIDC account provisioning and lifecycle helpers."""
+"""Secure provisioning and lifecycle helpers for externally managed accounts."""
 
 from __future__ import annotations
 
@@ -56,8 +56,19 @@ def _set_role(user, role: str) -> None:
     user.set_options_tabs(user.get_default_options_tabs())
 
 
+_NO_PASSWORD_PREFIX = '!oidc:'
+
+
+def _is_local_owner(user) -> bool:
+    """The first administrator keeps the role when linked to an external identity."""
+    return user.id == 1 and not lacks_local_password(user)
+
+
 def provision_oidc_user(claims: OIDCClaims):
-    """Resolve only by issuer/sub; never auto-link by mutable username."""
+    """Resolve only by issuer/sub; never auto-link by mutable username.
+
+    An empty role keeps the current one and gives new accounts the user role.
+    """
     db, LoginAuth, OIDCIdentity = _models()
     now = datetime.now(pytz.UTC)
     identity = OIDCIdentity.query.filter_by(issuer=claims.issuer, subject=claims.subject).first()
@@ -68,7 +79,8 @@ def provision_oidc_user(claims: OIDCClaims):
             raise OIDCIdentityError('OIDC identity references a missing local account')
         if not user.is_active:
             raise OIDCAccountDisabled('OIDC account is disabled')
-        _set_role(user, claims.role)
+        if claims.role and not _is_local_owner(user):
+            _set_role(user, claims.role)
         identity.provider_username = claims.username
         identity.email = claims.email or None
         identity.last_login_at = now
@@ -81,31 +93,56 @@ def provision_oidc_user(claims: OIDCClaims):
 
     user = LoginAuth(
         username=claims.username,
-        password_hash=f'!oidc:{secrets.token_urlsafe(32)}',
-        role=claims.role,
+        password_hash=f'{_NO_PASSWORD_PREFIX}{secrets.token_urlsafe(32)}',
+        role=claims.role or 'user',
         is_admin=claims.role == 'administrator',
         is_active=True,
     )
     user.set_permissions(user.get_default_permissions())
     user.set_options_tabs(user.get_default_options_tabs())
     user.update_last_login()
+    db.session.add(user)
+    return _bind_identity(db, OIDCIdentity, user, claims, now)
+
+
+def link_existing_user(claims):
+    """Bind an account that an administrator created in advance.
+
+    Used only when automatic account creation is turned off, so the matching
+    username was chosen by the administrator.
+    """
+    db, LoginAuth, OIDCIdentity = _models()
+    if OIDCIdentity.query.filter_by(issuer=claims.issuer, subject=claims.subject).first():
+        return provision_oidc_user(claims)
+    user = _casefold_username_collision(LoginAuth, claims.username)
+    if user is None:
+        raise OIDCIdentityError('No account was created for this user')
+    if not user.is_active:
+        raise OIDCAccountDisabled('The account is disabled')
+    if OIDCIdentity.query.filter_by(user_id=user.id).first():
+        raise OIDCUsernameConflict('The account already belongs to another identity')
+    if claims.role and not _is_local_owner(user):
+        _set_role(user, claims.role)
+    user.update_last_login()
+    return _bind_identity(db, OIDCIdentity, user, claims, datetime.now(pytz.UTC))
+
+
+def _bind_identity(db, identity_model, user, claims, now):
     try:
-        db.session.add(user)
         db.session.flush()
-        identity = OIDCIdentity(
+        db.session.add(identity_model(
             user_id=user.id,
             issuer=claims.issuer,
             subject=claims.subject,
             provider_username=claims.username,
             email=claims.email or None,
             last_login_at=now,
-        )
-        db.session.add(identity)
+        ))
         db.session.commit()
         return user
     except IntegrityError as exc:
         db.session.rollback()
-        raise OIDCIdentityError('OIDC identity could not be provisioned safely') from exc
+        raise OIDCIdentityError('The identity could not be saved safely') from exc
     except Exception:
         db.session.rollback()
         raise
@@ -114,6 +151,11 @@ def provision_oidc_user(claims: OIDCClaims):
 def is_oidc_user(user_id: int) -> bool:
     _, _, OIDCIdentity = _models()
     return OIDCIdentity.query.filter_by(user_id=int(user_id)).first() is not None
+
+
+def lacks_local_password(user) -> bool:
+    """Accounts created by single sign-on have none; linked local accounts keep theirs."""
+    return str(user.password_hash).startswith(_NO_PASSWORD_PREFIX)
 
 
 def delete_oidc_identity(user_id: int) -> None:
@@ -125,4 +167,8 @@ def delete_oidc_identity(user_id: int) -> None:
 
 
 def auth_source(user_id: int) -> str:
-    return 'oidc' if is_oidc_user(user_id) else 'local'
+    _, _, OIDCIdentity = _models()
+    identity = OIDCIdentity.query.filter_by(user_id=int(user_id)).first()
+    if identity is None:
+        return 'local'
+    return 'proxy' if identity.issuer.startswith('proxy:') else 'oidc'

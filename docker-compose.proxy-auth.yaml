@@ -1,0 +1,45 @@
+# Optional sign-in through an identity-aware reverse proxy such as Pangolin,
+# Authelia, Authentik, oauth2-proxy, Cloudflare Access, or Tailscale Serve.
+# Start it together with docker-compose.yaml; do not run this file alone:
+# docker compose -f docker-compose.yaml -f docker-compose.proxy-auth.yaml up -d
+#
+# IMPORTANT: the proxy must remove these identity headers from client requests
+# before it adds its own, and clients must not be able to reach Nutify directly
+# from a trusted address. Prefer a private Docker network shared with the proxy.
+services:
+  nut:
+    environment:
+      PROXY_AUTH_ENABLED: "true"
+
+      # Addresses of the proxy as seen by Nutify, comma separated. Mandatory.
+      # Use the smallest range possible, ideally the single proxy address. A
+      # Docker gateway address stands for every client of a published port.
+      PROXY_AUTH_TRUSTED_CIDRS: ${PROXY_AUTH_TRUSTED_CIDRS:?Set the reverse proxy address in .env}
+
+      # pangolin, authelia, authentik, oauth2-proxy, cloudflare, tailscale, custom.
+      PROXY_AUTH_PRESET: ${PROXY_AUTH_PRESET:-custom}
+
+      # Header names. Leave empty to use those of the preset.
+      PROXY_AUTH_USER_HEADER: ${PROXY_AUTH_USER_HEADER:-}
+      PROXY_AUTH_ID_HEADER: ${PROXY_AUTH_ID_HEADER:-}
+      PROXY_AUTH_EMAIL_HEADER: ${PROXY_AUTH_EMAIL_HEADER:-}
+      PROXY_AUTH_GROUPS_HEADER: ${PROXY_AUTH_GROUPS_HEADER:-}
+      PROXY_AUTH_GROUPS_SEPARATOR: ${PROXY_AUTH_GROUPS_SEPARATOR:-}
+
+      # Comma-separated groups. With any group set, everybody else is refused
+      # unless PROXY_AUTH_ALLOW_ALL_USERS is true. Without groups, new accounts
+      # are regular users and roles are managed inside Nutify.
+      PROXY_AUTH_ADMIN_GROUP: ${PROXY_AUTH_ADMIN_GROUP:-}
+      PROXY_AUTH_USER_GROUP: ${PROXY_AUTH_USER_GROUP:-}
+      PROXY_AUTH_ALLOW_ALL_USERS: ${PROXY_AUTH_ALLOW_ALL_USERS:-false}
+
+      # true creates accounts on first sign-in. false admits only accounts that
+      # an administrator created in Nutify with the same username.
+      PROXY_AUTH_AUTO_PROVISION: ${PROXY_AUTH_AUTO_PROVISION:-true}
+
+      # true refuses every request that did not pass through the proxy. This
+      # also turns off the local login page, including for recovery.
+      PROXY_AUTH_REQUIRED: ${PROXY_AUTH_REQUIRED:-false}
+
+      # Address opened after signing out, to end the proxy session as well.
+      PROXY_AUTH_LOGOUT_URL: ${PROXY_AUTH_LOGOUT_URL:-}

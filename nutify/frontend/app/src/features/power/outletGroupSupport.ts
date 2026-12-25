@@ -1,4 +1,5 @@
-import { aggregateSeries, asNullableNumber, asNumber, asRecord, type ApexPoint, type MetricStats } from './powerPageSupport'
+import { aggregateSeries, asRecord, type ApexPoint, type MetricStats } from './powerPageSupport'
+import { asNullableNumber, asNumber } from '../../lib/utils/numbers'
 
 export type OutletGroup = {
   key: string

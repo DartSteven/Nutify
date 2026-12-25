@@ -135,14 +135,6 @@ def get_all_providers():
     """
     return email_providers
 
-def get_provider_list():
-    """
-    Get a list of all available provider names.
-    
-    Returns:
-        list: List of provider names
-    """
-    return list(email_providers.keys())
 
 def add_provider(name, config):
     """
@@ -197,4 +189,4 @@ def remove_provider(name):
         return False
     
     del email_providers[name.lower()]
-    return True 
+    return True

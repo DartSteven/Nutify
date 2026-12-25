@@ -316,3 +316,15 @@
 :root[data-theme=dark] .auth-action { color: #dbe7f1; }
 :root[data-theme=dark] .auth-config-field input,
 :root[data-theme=dark] .auth-registration-box input { color: #e8f0f7; background: rgba(6, 13, 21, 0.28); }
+
+.auth-proxy-panel { display: grid; gap: 0.75rem; }
+.auth-proxy-panel p { margin: 0; color: var(--auth-muted); }
+.auth-proxy-panel h3 { margin: 0 0 0.25rem; color: var(--auth-ink); }
+.auth-proxy-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+}
+.auth-proxy-details dt { color: var(--auth-muted); font-size: 0.8rem; }
+.auth-proxy-details dd { margin: 0; color: var(--auth-ink); overflow-wrap: anywhere; }

@@ -18,6 +18,7 @@ from . import (
 )
 from .security import rate_limit
 from .oidc import is_auto_redirect
+from .proxy_auth import logout_destination, register_proxy_routes
 from core.react_frontend import serve_react_index
 from datetime import datetime
 import pytz
@@ -68,9 +69,10 @@ def logout():
     """Logout handler"""
     if is_auth_disabled():
         return redirect(url_for('index'))
+    destination = logout_destination()
     logout_user()
     flash('You have been logged out', 'success')
-    return redirect(url_for('auth.login'))
+    return redirect(destination)
 
 @auth_bp.route('/setup', methods=['GET', 'POST'])
 @rate_limit('5 per hour', methods=['POST'])
@@ -113,7 +115,7 @@ def setup():
                 logger.error("🔐 LoginAuth model is None - authentication system not properly initialized")
                 return serve_react_index()
             
-            user = LoginAuth.create_user(username, password, role='administrator', is_admin=True)
+            LoginAuth.create_user(username, password, role='administrator', is_admin=True)
             
             # Automatically log in the user after setup (unless auth is disabled)
             if is_auth_disabled():
@@ -173,9 +175,9 @@ def admin():
                 return serve_react_index()
                 
             user = LoginAuth.get_active_user(current_user['username'])
-            from .oidc_identity import is_oidc_user
-            if user and is_oidc_user(user.id):
-                flash('OIDC-only accounts do not support local passwords', 'error')
+            from .oidc_identity import lacks_local_password
+            if user and lacks_local_password(user):
+                flash('Accounts managed by single sign-on do not support local passwords', 'error')
                 return serve_react_index()
             if not user or not user.check_password(current_password):
                 flash('Current password is incorrect', 'error')
@@ -209,9 +211,9 @@ def admin():
                 return serve_react_index()
                 
             user = LoginAuth.get_active_user(current_user['username'])
-            from .oidc_identity import is_oidc_user
-            if user and is_oidc_user(user.id):
-                flash('OIDC account usernames are controlled by the provider', 'error')
+            from .oidc_identity import lacks_local_password
+            if user and lacks_local_password(user):
+                flash('Usernames of single sign-on accounts are controlled by the provider', 'error')
                 return serve_react_index()
             if not user or not user.check_password(password):
                 flash('Password is incorrect', 'error')
@@ -362,9 +364,9 @@ def api_forgot_password():
         if not user:
             return jsonify({'error': 'User not found'}), 404
 
-        from .oidc_identity import is_oidc_user
-        if is_oidc_user(user.id):
-            return jsonify({'error': 'OIDC-only accounts do not support password recovery'}), 400
+        from .oidc_identity import lacks_local_password
+        if lacks_local_password(user):
+            return jsonify({'error': 'Accounts managed by single sign-on do not support password recovery'}), 400
 
         if not getattr(user, 'is_admin', False) and getattr(user, 'id', None) != 1:
             return jsonify({'error': 'Recovery is restricted to administrator accounts'}), 403
@@ -387,11 +389,12 @@ def api_logout():
             'message': 'Authentication disabled - no logout required',
             'redirect_url': url_for('index')
         })
+    destination = logout_destination()
     logout_user()
     return jsonify({
         'success': True,
         'message': 'Logout successful',
-        'redirect_url': url_for('auth.login')
+        'redirect_url': destination
     })
 
 @auth_bp.route('/api/change-password', methods=['POST'])
@@ -423,9 +426,9 @@ def api_change_password():
         current_user = get_current_user()
         user = LoginAuth.get_active_user(current_user['username'])
 
-        from .oidc_identity import is_oidc_user
-        if user and is_oidc_user(user.id):
-            return jsonify({'error': 'OIDC-only accounts do not support local passwords'}), 400
+        from .oidc_identity import lacks_local_password
+        if user and lacks_local_password(user):
+            return jsonify({'error': 'Accounts managed by single sign-on do not support local passwords'}), 400
         
         if not user or not user.check_password(current_password):
             return jsonify({'error': 'Current password is incorrect'}), 400
@@ -469,9 +472,9 @@ def api_change_username():
         current_user = get_current_user()
         user = LoginAuth.get_active_user(current_user['username'])
 
-        from .oidc_identity import is_oidc_user
-        if user and is_oidc_user(user.id):
-            return jsonify({'error': 'OIDC account usernames are controlled by the provider'}), 400
+        from .oidc_identity import lacks_local_password
+        if user and lacks_local_password(user):
+            return jsonify({'error': 'Usernames of single sign-on accounts are controlled by the provider'}), 400
         
         if not user or not user.check_password(password):
             return jsonify({'error': 'Password is incorrect'}), 400
@@ -614,9 +617,9 @@ def api_admin_update_user_password(user_id):
         if not user:
             return jsonify({'error': 'User not found'}), 404
 
-        from .oidc_identity import is_oidc_user
-        if is_oidc_user(user.id):
-            return jsonify({'error': 'OIDC-only accounts do not support local passwords'}), 400
+        from .oidc_identity import lacks_local_password
+        if lacks_local_password(user):
+            return jsonify({'error': 'Accounts managed by single sign-on do not support local passwords'}), 400
         
         # Update password
         if LoginAuth.update_user_password(user.username, new_password):
@@ -657,7 +660,7 @@ def api_admin_update_user_role(user_id):
 
         from .oidc_identity import is_oidc_user
         if is_oidc_user(user.id):
-            return jsonify({'error': 'OIDC account roles are controlled by provider groups'}), 400
+            return jsonify({'error': 'Roles of single sign-on accounts are controlled by the provider'}), 400
         
         # Don't allow changing role of user ID 1 (main admin)
         if user_id == 1:
@@ -702,8 +705,10 @@ def api_admin_delete_user(user_id):
         if not user:
             return jsonify({'error': 'User not found'}), 404
 
+        from core.extranotifs.webpush.store import stage_user_devices_deletion
         from .oidc_identity import delete_oidc_identity
         delete_oidc_identity(user.id)
+        stage_user_devices_deletion(user.id)
         
         # Permanently delete user
         if LoginAuth.delete_user(user.username):
@@ -873,6 +878,7 @@ def api_admin_update_user_options_tabs(user_id):
 from .oidc_routes import register_oidc_routes
 
 register_oidc_routes(auth_bp)
+register_proxy_routes(auth_bp)
 
 
 def register_auth_routes(app):

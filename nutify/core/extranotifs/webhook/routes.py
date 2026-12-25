@@ -93,7 +93,7 @@ def create_blueprint():
             config_data['target_id'] = request.args.get('target_id')
         result = test_notification(config_data, event_type)
         if result.get("success"):
-            logger.info(f"API: Webhook test completed successfully")
+            logger.info("API: Webhook test completed successfully")
         else:
             logger.error(f"API: Webhook test failed: {result.get('message')}")
         return jsonify(result)

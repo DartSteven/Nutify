@@ -12,7 +12,6 @@ from .energy import (
     calculate_cost_distribution,
     get_cost_trend_for_range,
     format_cost_series,
-    get_period_energy_data
 )
 
 from .routes_energy import register_routes
@@ -29,5 +28,4 @@ __all__ = [
     'calculate_cost_distribution',
     'get_cost_trend_for_range',
     'format_cost_series',
-    'get_period_energy_data'
 ] 

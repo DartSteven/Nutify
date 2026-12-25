@@ -16,6 +16,7 @@ from core.options.operations_runtime import (
     compute_energy_wh,
     compute_realpower_watts,
 )
+from core.options.tariff import load_tariff
 
 from .storage_core import get_monitoring_profile, list_targets
 from .storage_snapshots import (
@@ -163,6 +164,13 @@ def get_powerflow_settings(target_id: Optional[int] = None) -> Tuple[str, float,
 
 
 
+def _target_timezone(target_id: int):
+    # Local import avoids a circular dependency with the domain adapters.
+    from .domain_proxy import _resolve_target_timezone
+
+    return _resolve_target_timezone(target_id, pytz.UTC)
+
+
 def build_target_dashboard(target_id: int, hours: int = 24) -> Dict[str, object]:
     """Build summary and chart series for target dashboard."""
     history = load_target_history(target_id, hours=hours, limit=20000)
@@ -189,6 +197,9 @@ def build_target_dashboard(target_id: int, hours: int = 24) -> Dict[str, object]
             },
         }
 
+    tariff = load_tariff(target_id, price_per_kwh)
+    timezone = _target_timezone(target_id) if tariff.active else pytz.UTC
+    period_cost = 0.0
     power_series: List[Dict[str, object]] = []
     battery_series: List[Dict[str, object]] = []
     load_series: List[Dict[str, object]] = []
@@ -247,13 +258,19 @@ def build_target_dashboard(target_id: int, hours: int = 24) -> Dict[str, object]
             if delta_hours > 0:
                 # Prevent huge gaps from inflating estimates.
                 delta_hours = min(delta_hours, 1 / 3)
-                energy_wh += compute_energy_wh(previous_power, delta_hours, target_id=target_id)
+                energy_part = compute_energy_wh(previous_power, delta_hours, target_id=target_id)
+                energy_wh += energy_part
+                if tariff.active:
+                    price = tariff.price_at(previous_ts.astimezone(timezone))
+                    period_cost += compute_cost(energy_part, price, target_id=target_id)
 
         previous_ts = ts
         previous_power = power
 
     avg_load = round(sum(load_samples) / len(load_samples), 2) if load_samples else 0.0
-    cost = round(compute_cost(energy_wh, price_per_kwh, target_id=target_id), 4)
+    if not tariff.active:
+        period_cost = compute_cost(energy_wh, price_per_kwh, target_id=target_id)
+    cost = round(period_cost, 4)
     co2_kg = round(compute_co2_kg(energy_wh, co2_factor, target_id=target_id), 4)
 
     return {

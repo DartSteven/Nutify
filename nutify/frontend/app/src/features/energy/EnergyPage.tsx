@@ -17,12 +17,18 @@ import {
   type PeriodSelection,
 } from '../../components/PeriodToolbar'
 import { fetchRawJson } from '../../lib/api/raw'
+import { getCurrentRate } from '../../lib/api/energy'
 import { getVariableConfig } from '../../lib/api/settings'
 import { getAllUpsData } from '../../lib/api/ups'
+import {
+  RealtimeStreamChart,
+  type RealtimeAxisConfig,
+  type RealtimeSeriesConfig,
+} from '../../components/RealtimeStreamChart'
 import { useCacheWebSocketManager } from '../../lib/realtime/cacheWebSocketManager'
 import { useAppStore } from '../../store/appStore'
+import { EnergyComparisonPanel } from './EnergyComparisonPanel'
 import { EnergyDetailModal } from './EnergyDetailModal'
-import { EnergyRealtimeCostChart, type RealtimeStats } from './EnergyRealtimeCostChart'
 import {
   buildDetailChartOptions,
   buildDistributionChartOptions,
@@ -41,13 +47,15 @@ import {
   normalizeCurrencyCode,
   parseSeries,
   parseSummary,
+  readRealtimePower,
   resolveRealtimeMetrics,
   type EnergyBucketLevel,
   type EnergyDetailWindow,
   type EnergySeriesPoint,
-  type RealtimeEnergyMetrics,
 } from './energyPageSupport'
-import { notifyRealtimeModeEnforced, parseHasHourData } from './energyPageGuards'
+import { parseHasHourData } from './energyPageGuards'
+import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
+import { formatCo2, formatMoney } from '../../lib/utils/amounts'
 
 type DetailState = {
   open: boolean
@@ -79,7 +87,6 @@ export function EnergyPage() {
   const [latestSnapshot, setLatestSnapshot] = useState<Record<string, unknown>>({})
   const latestRealtimeAtRef = useRef(0)
   const initialModeCheckedRef = useRef('')
-  const [realtimeChartStats, setRealtimeChartStats] = useState<RealtimeEnergyMetrics | null>(null)
   const [detailState, setDetailState] = useState<DetailState>(createDefaultDetailState)
 
   const isRealtimeMode = period.mode === 'realtime'
@@ -125,6 +132,12 @@ export function EnergyPage() {
     refetchInterval: 30_000,
   })
 
+  const { data: rate } = useQuery({
+    queryKey: ['energy', 'rate', activeTargetId],
+    queryFn: () => getCurrentRate(activeTargetId),
+    refetchInterval: 30_000,
+  })
+
   const timezone = useMemo(() => {
     const scopedTimezone = String(variableConfig?.timezone ?? '').trim()
     return scopedTimezone || bootstrapTimezone
@@ -164,7 +177,6 @@ export function EnergyPage() {
     setLatestSnapshot({})
     latestRealtimeAtRef.current = 0
     initialModeCheckedRef.current = ''
-    setRealtimeChartStats(null)
     setDetailState(createDefaultDetailState())
   }, [activeTargetId])
 
@@ -192,7 +204,7 @@ export function EnergyPage() {
 
   const variableCurrencyCode = normalizeCurrencyCode(variableConfig?.currency ?? 'EUR')
   const variableCurrencySymbol = getCurrencySymbol(variableCurrencyCode)
-  const pricePerKwh = Number.isFinite(variableConfig?.price_per_kwh) ? Math.max(0, variableConfig?.price_per_kwh ?? 0) : 0
+  const pricePerKwh = rate?.price_per_kwh ?? Math.max(0, variableConfig?.price_per_kwh ?? 0)
   const co2Factor = Number.isFinite(variableConfig?.co2_factor) ? Math.max(0, variableConfig?.co2_factor ?? 0) : 0
 
   const apiSummary = useMemo(() => parseSummary(summaryPayload, variableCurrencyCode), [summaryPayload, variableCurrencyCode])
@@ -211,8 +223,8 @@ export function EnergyPage() {
   )
 
   const realtimeMetrics = useMemo(
-    () => resolveRealtimeMetrics(latestSnapshot, realtimeChartStats, pricePerKwh, co2Factor),
-    [co2Factor, latestSnapshot, pricePerKwh, realtimeChartStats],
+    () => resolveRealtimeMetrics(latestSnapshot, pricePerKwh, co2Factor),
+    [co2Factor, latestSnapshot, pricePerKwh],
   )
 
   const summary = useMemo(() => {
@@ -336,11 +348,10 @@ export function EnergyPage() {
         bucketLevel: trendBucketLevel,
         timezone,
         currencySymbol,
-        pricePerKwh,
         trendSeries,
         onBarSelect: handleTrendBarSelect,
       }),
-    [currencySymbol, handleTrendBarSelect, pricePerKwh, timezone, trendModeForOptions, trendSeries, trendBucketLevel],
+    [currencySymbol, handleTrendBarSelect, timezone, trendModeForOptions, trendSeries, trendBucketLevel],
   )
 
   const distributionSeries = useMemo(
@@ -371,22 +382,37 @@ export function EnergyPage() {
         level: detailState.level,
         timezone,
         currencySymbol,
-        pricePerKwh,
         onBarSelect: detailState.level !== 'minute' ? handleDetailBarSelect : undefined,
       }),
-    [currencySymbol, detailState.level, handleDetailBarSelect, pricePerKwh, timezone],
+    [currencySymbol, detailState.level, handleDetailBarSelect, timezone],
   )
 
-  const onRealtimeChartStats = useCallback(
-    (stats: RealtimeStats) => {
-      setRealtimeChartStats({
-        powerWatts: stats.powerWatts,
-        loadPercent: stats.loadPercent,
-        totalCost: stats.costValue,
-        co2Kg: (stats.powerWatts / 1000) * co2Factor,
-      })
-    },
-    [co2Factor],
+  const realtimeAxes = useMemo<RealtimeAxisConfig[]>(
+    () => [{
+      id: 'cost-axis',
+      position: 'left',
+      title: `Cost per hour (${currencySymbol})`,
+      color: '#00c853',
+      min: 0,
+      suggestedMax: 0.01,
+      formatter: (value) => value.toFixed(3),
+    }],
+    [currencySymbol],
+  )
+  const realtimeSeries = useMemo<RealtimeSeriesConfig[]>(
+    () => [{
+      key: 'energy-cost',
+      name: 'Energy Cost',
+      color: '#00c853',
+      fillColor: 'rgba(0, 200, 83, 0.18)',
+      yAxisId: 'cost-axis',
+      value: (payload) => {
+        const watts = readRealtimePower(payload)
+        return watts === null ? null : (watts / 1000) * pricePerKwh
+      },
+      describe: (cost) => `${currencySymbol}${cost.toFixed(4)}/h`,
+    }],
+    [currencySymbol, pricePerKwh],
   )
 
   return (
@@ -399,6 +425,7 @@ export function EnergyPage() {
             <div className="rate_display">
               <span className="rate_label">Current Rate:</span>
               <span className="rate_value">{currentRate}</span>
+              {rate?.period_name ? <span className="rate_label" translate="no">{rate.period_name}</span> : null}
               <a className="rate_edit" href="/settings?view=target&tab=powerflow" title="Edit in Settings">
                 <i className="fas fa-edit" aria-hidden="true" />
                 <span className="sr-only">Edit rate in settings</span>
@@ -416,26 +443,26 @@ export function EnergyPage() {
 
       <div className="stats_grid">
         <MetricCard
-          title="Total Energy Used"
+          title={isRealtimeMode ? 'Current Power' : 'Total Energy Used'}
           value={formatEnergyMetric(summary.totalEnergyWh, period.mode)}
           periodLabel={formatPeriodLabel(period)}
           icon="fa-bolt"
         />
         <MetricCard
-          title="Total Cost"
-          value={`${totalCostCurrencySymbol}${summary.totalCost.toFixed(isRealtimeMode ? 4 : 2)}`}
+          title={isRealtimeMode ? 'Cost per Hour' : 'Total Cost'}
+          value={isRealtimeMode ? `${totalCostCurrencySymbol}${summary.totalCost.toFixed(4)}` : formatMoney(summary.totalCost, totalCostCurrencySymbol)}
           periodLabel={formatPeriodLabel(period)}
           icon={getCurrencyIcon(summary.currencyCode)}
         />
         <MetricCard
-          title="Average Load"
+          title={isRealtimeMode ? 'Current Load' : 'Average Load'}
           value={`${summary.averageLoad.toFixed(1)}%`}
           periodLabel={formatPeriodLabel(period)}
           icon="fa-plug-circle-bolt"
         />
         <MetricCard
-          title="CO₂ Emissions"
-          value={`${summary.co2Kg.toFixed(2)} kg`}
+          title={isRealtimeMode ? 'CO₂ per Hour' : 'CO₂ Emissions'}
+          value={formatCo2(summary.co2Kg)}
           periodLabel={formatPeriodLabel(period)}
           icon="fa-leaf"
         />
@@ -449,13 +476,12 @@ export function EnergyPage() {
             </div>
             <div id="costTrendChart" className="chart_container" style={{ height: '350px' }}>
               {isRealtimeMode ? (
-                <EnergyRealtimeCostChart
-                  key={String(activeTargetId ?? 'single')}
+                <RealtimeStreamChart
+                  chartId="energyRealtimeChart"
                   latestData={latestSnapshot}
-                  pricePerKwh={pricePerKwh}
-                  currencySymbol={currencySymbol}
                   pollingIntervalMs={pollingIntervalMs}
-                  onRealtimeStats={onRealtimeChartStats}
+                  series={realtimeSeries}
+                  axes={realtimeAxes}
                 />
               ) : (
                 <LegacyApexChart options={trendChartOptions} series={trendChartSeries} style={{ height: '100%', width: '100%' }} />
@@ -479,6 +505,8 @@ export function EnergyPage() {
           </article>
         ) : null}
       </div>
+
+      <EnergyComparisonPanel targetId={activeTargetId} />
 
       <EnergyDetailModal
         open={detailState.open && !isRealtimeMode}

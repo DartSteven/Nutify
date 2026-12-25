@@ -4,6 +4,7 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
+import { confirmAction } from '../../../../i18n/translate'
 import type { MultiNutTarget, MultiNutTargetPayload } from '../../../../lib/api/multiNut'
 
 export type Tone = 'success' | 'danger' | 'info'
@@ -36,8 +37,6 @@ type InitialSetupState = {
   form: InitialSetupForm
   timezones: string[]
 }
-
-export const POLLING_OPTIONS = [1, ...Array.from({ length: 30 }, (_, index) => 2 + index * 2)]
 
 export const DEFAULT_TARGET_FORM: TargetForm = {
   id: '',
@@ -424,7 +423,7 @@ export async function validateTargetLocationBeforeSave(
     const confirmMessage = validationUnavailable
       ? 'Location validation service is currently unavailable. Do you want to save this target anyway?'
       : `Location "${payload.location || 'provided address'}" was not found. Do you want to save this target anyway?`
-    const shouldContinue = window.confirm(confirmMessage)
+    const shouldContinue = confirmAction(confirmMessage)
     if (!shouldContinue) {
       return { confirmed: false, found: false, validationUnavailable, target }
     }
@@ -441,7 +440,7 @@ export async function validateTargetLocationBeforeSave(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'unknown error'
-    const shouldContinue = window.confirm(
+    const shouldContinue = confirmAction(
       `Unable to validate location right now (${message}). Do you want to save this target anyway?`,
     )
     if (!shouldContinue) {

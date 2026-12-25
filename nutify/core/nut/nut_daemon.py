@@ -12,8 +12,6 @@ import re
 import subprocess
 import time
 import logging
-from pathlib import Path
-from datetime import datetime
 
 from core.settings import (
     UPSDRVCTL_BIN, UPSD_BIN, UPSMON_BIN, UPSC_BIN,
@@ -27,7 +25,6 @@ from core.settings import (
     NUT_START_DRIVER_CMD, NUT_START_SERVER_CMD, NUT_START_MONITOR_CMD,
     NUT_STOP_DRIVER_CMD, NUT_STOP_SERVER_CMD, NUT_STOP_MONITOR_CMD
 )
-from flask import current_app
 from core.nut_config import check_nut_config_files
 from core.logger import system_logger  # Import system_logger for main console output
 from core.events.notifier_path import get_ups_notifier_command_path
@@ -117,7 +114,7 @@ def check_service_status(service_name):
                         try:
                             test_result = subprocess.run(test_cmd, shell=True, capture_output=True, text=True, timeout=3)
                             if test_result.returncode == 0 and test_result.stdout.strip():
-                                logger.debug(f"upsdrvctl considered running because upsd is running and data is available")
+                                logger.debug("upsdrvctl considered running because upsd is running and data is available")
                                 return True
                         except Exception:
                             # If this fails, continue with other checks
@@ -467,7 +464,6 @@ def start_nut_services(wait_time=None):
 ####### FROM HERE - MACOS DEVELOPMENT COMPATIBILITY - REMOVE IN PRODUCTION #######
 ####### FROM HERE - MACOS DEVELOPMENT COMPATIBILITY - REMOVE IN PRODUCTION #######   
     
-    start_timestamp = time.time()
     logger.info("============================================================")
     logger.info("=====               STARTING NUT SERVICES              =====")
     logger.info("============================================================")
@@ -757,7 +753,7 @@ def start_nut_services(wait_time=None):
         # Check if monitor started successfully
         if monitor_result.returncode != 0:
             logger.warning(f"Failed to start UPS monitor with direct command: {monitor_result.stderr.strip()}")
-            system_logger.warning(f"NUT startup - Failed to start UPS monitor with direct command")
+            system_logger.warning("NUT startup - Failed to start UPS monitor with direct command")
             
             # Try again with the original command
             logger.info("Trying fallback with original upsmon command...")
@@ -791,7 +787,7 @@ def start_nut_services(wait_time=None):
                 results['upsmon']['error'] = error_msg
         else:
             logger.info("✅ UPS monitor started successfully")
-            system_logger.info(f"NUT startup - UPS monitor started successfully")
+            system_logger.info("NUT startup - UPS monitor started successfully")
             results['upsmon']['success'] = True
         
         # Verify the status of each service after waiting
@@ -879,7 +875,7 @@ def start_nut_services(wait_time=None):
                     system_logger.warning(f"⚠️ upsmon failed but upsc works in {nut_mode} mode, continuing anyway")
                 else:
                     logger.warning(f"❌ upsc command also failed: {output}")
-                    system_logger.warning(f"❌ upsc command also failed")
+                    system_logger.warning("❌ upsc command also failed")
         
         # Log final status based on critical services
         if all_success:

@@ -8,7 +8,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from .cards import normalize_event_code
+from .event_types import normalize_event_code
 from .support_links import support_footer_html, support_footer_markdown, support_footer_text
 
 VALID_RENDER_MODES = {'graphic', 'text'}

@@ -4,13 +4,14 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import {
   ROLLING_PERIOD_OPTIONS,
   resolveRollingPeriod,
   type RollingPeriodPreset,
 } from '../lib/utils/reportPeriods'
+import { displayDateTime, displayToday } from '../lib/utils/displayTimezone'
 
 export type PeriodMode = 'realtime' | 'today' | 'day' | 'range'
 type QuickPresetMode = RollingPeriodPreset
@@ -25,40 +26,18 @@ export type PeriodSelection = {
   rangeTo: string
 }
 
-type PeriodToolbarProps = {
-  value: PeriodSelection
-  onChange: (value: PeriodSelection) => void
-  onApply?: () => void
-  includeRealtime?: boolean
-  disabled?: boolean
-}
-
-function nowHHMM() {
-  const now = new Date()
-  const hours = String(now.getHours()).padStart(2, '0')
-  const minutes = String(now.getMinutes()).padStart(2, '0')
-  return `${hours}:${minutes}`
-}
-
-function todayIso() {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
 function resolveQuickPreset(mode: QuickPresetMode): { rangeFrom: string; rangeTo: string } {
-  const range = resolveRollingPeriod(mode)
+  const range = resolveRollingPeriod(mode, displayToday())
   return { rangeFrom: range.from, rangeTo: range.to }
 }
 
 export function createDefaultPeriodSelection(): PeriodSelection {
-  const today = todayIso()
+  const now = displayDateTime()
+  const today = now.date
   return {
     mode: 'today',
     fromTime: '00:00',
-    toTime: nowHHMM(),
+    toTime: now.time,
     selectedDate: today,
     rangeFrom: today,
     rangeTo: today,
@@ -66,15 +45,9 @@ export function createDefaultPeriodSelection(): PeriodSelection {
 }
 
 export function createRealtimeWindow() {
-  const now = new Date()
-  const start = new Date(now.getTime() - 5 * 60 * 1000)
-  const fromHours = String(start.getHours()).padStart(2, '0')
-  const fromMinutes = String(start.getMinutes()).padStart(2, '0')
-  const toHours = String(now.getHours()).padStart(2, '0')
-  const toMinutes = String(now.getMinutes()).padStart(2, '0')
   return {
-    fromTime: `${fromHours}:${fromMinutes}`,
-    toTime: `${toHours}:${toMinutes}`,
+    fromTime: displayDateTime(new Date(Date.now() - 5 * 60_000)).time,
+    toTime: displayDateTime().time,
   }
 }
 
@@ -89,139 +62,6 @@ export function formatPeriodLabel(period: PeriodSelection) {
     return `${period.rangeFrom} to ${period.rangeTo}`
   }
   return `Today (${period.fromTime} - ${period.toTime})`
-}
-
-export function PeriodToolbar({
-  value,
-  onChange,
-  onApply,
-  includeRealtime = true,
-  disabled = false,
-}: PeriodToolbarProps) {
-  const modeOptions: Array<{ value: ModeOptionValue; label: string }> = includeRealtime
-    ? [
-        { value: 'realtime', label: 'Realtime' },
-        { value: 'today', label: 'Today' },
-        ...ROLLING_PERIOD_OPTIONS,
-        { value: 'day', label: 'Select Day' },
-        { value: 'range', label: 'Date Range' },
-      ]
-    : [
-        { value: 'today', label: 'Today' },
-        ...ROLLING_PERIOD_OPTIONS,
-        { value: 'day', label: 'Select Day' },
-        { value: 'range', label: 'Date Range' },
-      ]
-
-  const patch = (updates: Partial<PeriodSelection>) => {
-    onChange({
-      ...value,
-      ...updates,
-    })
-  }
-
-  const onModeChange = (event: ChangeEvent<HTMLSelectElement>) => {
-    const nextMode = event.target.value as ModeOptionValue
-    if (nextMode === 'last_week' || nextMode === 'last_month' || nextMode === 'last_year') {
-      const preset = resolveQuickPreset(nextMode)
-      onChange({
-        ...value,
-        mode: 'range',
-        rangeFrom: preset.rangeFrom,
-        rangeTo: preset.rangeTo,
-      })
-      return
-    }
-    patch({ mode: nextMode as PeriodMode })
-  }
-
-  return (
-    <div className="card-base space-y-3">
-      <div className="grid gap-3 md:grid-cols-5">
-        <label className="field-group">
-          <span className="field-label">Period</span>
-          <select className="input-base" value={value.mode} onChange={onModeChange} disabled={disabled}>
-            {modeOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {value.mode === 'today' ? (
-          <>
-            <label className="field-group">
-              <span className="field-label">From</span>
-              <input
-                className="input-base"
-                type="time"
-                value={value.fromTime}
-                onChange={(event) => patch({ fromTime: event.target.value })}
-                disabled={disabled}
-              />
-            </label>
-            <label className="field-group">
-              <span className="field-label">To</span>
-              <input
-                className="input-base"
-                type="time"
-                value={value.toTime}
-                onChange={(event) => patch({ toTime: event.target.value })}
-                disabled={disabled}
-              />
-            </label>
-          </>
-        ) : null}
-
-        {value.mode === 'day' ? (
-          <label className="field-group md:col-span-2">
-            <span className="field-label">Selected day</span>
-            <input
-              className="input-base"
-              type="date"
-              value={value.selectedDate}
-              onChange={(event) => patch({ selectedDate: event.target.value })}
-              disabled={disabled}
-            />
-          </label>
-        ) : null}
-
-        {value.mode === 'range' ? (
-          <>
-            <label className="field-group">
-              <span className="field-label">From date</span>
-              <input
-                className="input-base"
-                type="date"
-                value={value.rangeFrom}
-                onChange={(event) => patch({ rangeFrom: event.target.value })}
-                disabled={disabled}
-              />
-            </label>
-            <label className="field-group">
-              <span className="field-label">To date</span>
-              <input
-                className="input-base"
-                type="date"
-                value={value.rangeTo}
-                onChange={(event) => patch({ rangeTo: event.target.value })}
-                disabled={disabled}
-              />
-            </label>
-          </>
-        ) : null}
-      </div>
-
-      {onApply ? (
-        <div className="flex justify-end">
-          <button className="btn-primary" type="button" onClick={onApply} disabled={disabled}>
-            Apply
-          </button>
-        </div>
-      ) : null}
-    </div>
-  )
 }
 
 type PeriodCompactControlProps = {
@@ -327,7 +167,7 @@ export function PeriodCompactControl({
 
     if (mode === 'today') {
       nextValue.fromTime = nextValue.fromTime || '00:00'
-      nextValue.toTime = nowHHMM()
+      nextValue.toTime = displayDateTime().time
     }
 
     patch(nextValue)
@@ -342,7 +182,7 @@ export function PeriodCompactControl({
       ...value,
       mode: 'today',
       fromTime: value.fromTime || '00:00',
-      toTime: value.toTime || nowHHMM(),
+      toTime: value.toTime || displayDateTime().time,
     })
   }
 

@@ -19,10 +19,6 @@ logger = logging.getLogger(__name__)
 _VALID_PARSE_MODES = {'HTML', 'MARKDOWN', 'MARKDOWNV2', 'NONE'}
 
 
-def _normalize_event_type(event_type: str) -> str:
-    return normalize_event_code(event_type)
-
-
 def _normalize_parse_mode(value: str | None) -> str:
     parse_mode = str(value or 'HTML').strip().upper()
     if parse_mode in _VALID_PARSE_MODES:
@@ -103,6 +99,11 @@ class TelegramNotifier:
         except Exception as exc:
             logger.debug("Unable to hydrate masked Telegram secrets for config %s: %s", config_id, exc)
 
+    def _redact(self, error) -> str:
+        """Return error text without the bot token, which is part of the request URL."""
+        text = str(error)
+        return text.replace(self.bot_token, '********') if self.bot_token else text
+
     def _api_url(self) -> str:
         return f"https://api.telegram.org/bot{self.bot_token}/sendMessage"
 
@@ -161,8 +162,9 @@ class TelegramNotifier:
             logger.error("Telegram notification failed: %s", error_text)
             return {"success": False, "message": error_text}
         except Exception as exc:
-            logger.error("Error sending Telegram notification: %s", exc)
-            return {"success": False, "message": str(exc)}
+            error_text = self._redact(exc)
+            logger.error("Error sending Telegram notification: %s", error_text)
+            return {"success": False, "message": error_text}
 
     def send_photo_notification(
         self,
@@ -210,8 +212,9 @@ class TelegramNotifier:
             logger.error("Telegram photo notification failed: %s", error_text)
             return {"success": False, "message": error_text}
         except Exception as exc:
-            logger.error("Error sending Telegram photo notification: %s", exc)
-            return {"success": False, "message": str(exc)}
+            error_text = self._redact(exc)
+            logger.error("Error sending Telegram photo notification: %s", error_text)
+            return {"success": False, "message": error_text}
 
 
 def _get_server_name():
@@ -229,7 +232,7 @@ def test_notification(config, event_type=None):
         cfg['server_name'] = server_name
         notifier = TelegramNotifier(cfg)
 
-        normalized_event = _normalize_event_type(event_type or '')
+        normalized_event = normalize_event_code(event_type) if event_type else ''
         effective_parse_mode = _effective_parse_mode(notifier.render_mode, notifier.parse_mode)
 
         if normalized_event:
@@ -295,11 +298,11 @@ def send_event_notification(event_type, message, target_id=None, notification_ca
     try:
         from core.extranotifs.telegram.db import get_config_for_event
 
-        normalized_event = _normalize_event_type(event_type)
+        normalized_event = normalize_event_code(event_type)
         config = get_config_for_event(normalized_event, target_id=target_id, include_secrets=True)
         if not config:
             logger.debug("No Telegram configuration enabled for event %s", normalized_event)
-            return {"success": False, "message": f"No configurations enabled for {normalized_event}"}
+            return {"success": False, "skipped": True, "message": f"No configurations enabled for {normalized_event}"}
 
         config = dict(config)
         config['server_name'] = _get_server_name()

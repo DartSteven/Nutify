@@ -6,14 +6,14 @@ Implements core runtime logic and helpers used by this feature.
 from __future__ import annotations
 
 from flask import jsonify, current_app, has_app_context
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Dict
-import pytz
 from ..db.ups import db, data_lock
 from ..logger import upsmon_logger as logger
 from core.events.time_utils import serialize_utc_timestamp, utc_now
 from core.multi_nut.target_scope import resolve_settings_target_id
-from .event_dedupe import find_recent_duplicate_event
+from .event_dedupe import claim_event, resolve_dedupe_window
+from .event_dispatch import notify_event
 from .event_payload import normalize_event_type, resolve_target_id_from_payload, safe_positive_int
 
 logger.info("🌑 Initializing upsmon_client")
@@ -234,21 +234,6 @@ def handle_nut_event(app, data):
 
         if is_db_ready and model_ready:
             with data_lock:
-                duplicate_event = find_recent_duplicate_event(
-                    session=active_db.session,
-                    event_model=UPSEvent,
-                    event_type=event,
-                    target_id=event_scope_target_id,
-                    reference_time=now_utc,
-                )
-                if duplicate_event:
-                    logger.info(
-                        "Suppressed duplicate UPS event id=%s target_id=%s event=%s",
-                        getattr(duplicate_event, 'id', 'unknown'),
-                        event_scope_target_id,
-                        event,
-                    )
-                    return True
                 db_event = UPSEvent(
                     ups_name=ups,
                     event_type=event,
@@ -260,8 +245,13 @@ def handle_nut_event(app, data):
                 )
                 if hasattr(db_event, 'target_id'):
                     db_event.target_id = event_scope_target_id
-                active_db.session.add(db_event)
-                active_db.session.commit()
+                if not claim_event(active_db.session, db_event, resolve_dedupe_window(parsed_target_id)):
+                    logger.info(
+                        "Suppressed duplicate UPS event target_id=%s event=%s",
+                        event_scope_target_id,
+                        event,
+                    )
+                    return True
                 logger.info(f"Event saved to database with id: {db_event.id}")
         else:
             logger.warning("Skipping UPS event DB write because SQLAlchemy is not ready")
@@ -281,55 +271,18 @@ def handle_nut_event(app, data):
             is_db_ready=is_db_ready,
         )
 
-        notification_dispatched = False
-        dispatch_target_id = event_scope_target_id if event_scope_target_id is not None else parsed_target_id
-
-        # Use the real target for provider dispatch even when single profile stores settings globally.
-        if dispatch_target_id is not None:
-            try:
-                from ..multi_nut.notifications import dispatch_target_event_notifications
-                from ..multi_nut.storage import get_target_with_policy
-
-                target, policy = get_target_with_policy(dispatch_target_id)
-                if target and policy:
-                    dispatch_result = dispatch_target_event_notifications(
-                        target=target,
-                        policy=policy,
-                        event_type=event,
-                        metrics=resolved_metrics,
-                        reason=str(data.get('message') or data.get('error') or ''),
-                    )
-                    logger.info(
-                        "Provider notification dispatch target_id=%s settings_scope=%s event=%s scope=%s success=%s",
-                        dispatch_target_id,
-                        event_scope_target_id,
-                        event,
-                        dispatch_result.get('scope'),
-                        dispatch_result.get('success'),
-                    )
-                    notification_dispatched = True
-                else:
-                    logger.warning(
-                        "Could not resolve target/policy for provider notification target_id=%s event=%s",
-                        dispatch_target_id,
-                        event,
-                    )
-            except Exception as e:
-                logger.error(f"Error dispatching provider notifications: {str(e)}", exc_info=True)
-
-        # Legacy fallback remains allowed whenever target-scoped dispatch did not run.
-        if not notification_dispatched:
-            try:
-                from ..mail import handle_notification
-
-                handle_notification(data)
-                logger.info(
-                    "Legacy notification handler executed (target_id=%s, event=%s)",
-                    event_scope_target_id,
-                    event,
-                )
-            except Exception as e:
-                logger.error(f"Error sending legacy notification: {str(e)}")
+        # The real target is used for delivery even when single profile stores settings globally.
+        notify_event(
+            current_app._get_current_object(),
+            active_db,
+            UPSEvent if is_db_ready and model_ready else None,
+            event=event,
+            data=dict(data),
+            metrics=resolved_metrics,
+            settings_target_id=event_scope_target_id,
+            target_id=event_scope_target_id if event_scope_target_id is not None else parsed_target_id,
+            occurred_at=now_utc,
+        )
 
         try:
             from ..scripts.script_actions import maybe_execute_script_actions

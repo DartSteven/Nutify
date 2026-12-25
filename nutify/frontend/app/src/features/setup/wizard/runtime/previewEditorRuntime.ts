@@ -1,4 +1,6 @@
 // @ts-nocheck
+import { confirmAction } from '../../../../i18n/translate'
+import { createConfigEditor } from './configEditor'
 
 export function registerPreviewEditorRuntime(ctx) {
   const { elements, state } = ctx
@@ -7,22 +9,8 @@ export function registerPreviewEditorRuntime(ctx) {
     if (!state.editor) {
       const editorTextarea = document.getElementById('config-editor')
       if (editorTextarea) {
-        state.editor = CodeMirror.fromTextArea(editorTextarea, {
-          lineNumbers: true,
-          mode: 'shell',
-          theme: 'monokai',
-          lineWrapping: true,
-          indentUnit: 4,
-          smartIndent: true,
-          tabSize: 4,
-        })
-        state.editor.setSize('100%', '400px')
-        state.editor.isActive = false
-        state.editor.on('change', function onEditorChange() {
-          const activeTab = document.querySelector('.config-tab.active')
-          if (activeTab && !activeTab.classList.contains('modified-tab')) {
-            activeTab.classList.add('modified-tab')
-          }
+        state.editor = createConfigEditor(editorTextarea, () => {
+          document.querySelector('.config-tab.active')?.classList.add('modified-tab')
         })
       }
     }
@@ -38,7 +26,7 @@ export function registerPreviewEditorRuntime(ctx) {
   ctx.actions.toggleEditor = function toggleEditor() {
     ctx.actions.initializeEditor()
     if (state.editor.isActive) {
-      if (ctx.actions.hasEditorChanges() && !window.confirm('You have unsaved changes. Are you sure you want to close the editor without saving?')) {
+      if (ctx.actions.hasEditorChanges() && !confirmAction('You have unsaved changes. Are you sure you want to close the editor without saving?')) {
         return
       }
       elements.configEditorContainer.classList.add('hidden')
@@ -58,7 +46,6 @@ export function registerPreviewEditorRuntime(ctx) {
     elements.testConfigBtn?.classList.add('hidden')
     if (state.currentFile && state.configFiles[state.currentFile]) {
       state.editor.setValue(state.editedFiles[state.currentFile] || state.configFiles[state.currentFile])
-      state.editor.refresh()
     }
   }
 

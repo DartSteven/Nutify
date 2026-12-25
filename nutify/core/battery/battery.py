@@ -4,11 +4,7 @@ Implements core runtime logic and helpers used by this feature.
 """
 
 from datetime import datetime, timedelta
-import logging
-from ..db.ups import (
-    db, get_ups_data, get_historical_data, get_supported_value, get_ups_model,
-    UPSEvent
-)
+from ..db.ups import db, get_ups_data, get_ups_model
 from sqlalchemy import func
 import pytz
 from flask import current_app
@@ -772,90 +768,8 @@ def calculate_battery_health(metrics):
         logger.error(f"Error calculating battery health: {str(e)}")
         return None
 
-def format_ups_status(status):
-    """
-    Format UPS status codes into human-readable text.
-    
-    Args:
-        status (str): UPS status code (e.g., 'OL', 'OB', 'LB')
-        
-    Returns:
-        str: Human-readable status text
-    """
-    if not status:
-        return 'Unknown'
-    
-    states = {
-        'OL': 'Online',
-        'OB': 'On Battery',
-        'LB': 'Low Battery',
-        'HB': 'High Battery',
-        'RB': 'Replace Battery',
-        'CHRG': 'Charging',
-        'DISCHRG': 'Discharging',
-        'BYPASS': 'Bypass Mode',
-        'CAL': 'Calibration',
-        'OFF': 'Offline',
-        'OVER': 'Overloaded',
-        'TRIM': 'Trimming Voltage',
-        'BOOST': 'Boosting Voltage'
-    }
-    
-    return ' + '.join([states.get(s, s) for s in status.split()])
 
-def format_battery_type(battery_type):
-    """
-    Format battery type codes into human-readable text.
-    
-    Args:
-        battery_type (str): Battery type code (e.g., 'PbAc')
-        
-    Returns:
-        str: Human-readable battery type
-    """
-    if not battery_type:
-        return 'Unknown'
-    
-    types = {
-        'PbAc': 'Lead Acid',
-        'Li': 'Lithium Ion',
-        'LiP': 'Lithium Polymer',
-        'NiCd': 'Nickel Cadmium',
-        'NiMH': 'Nickel Metal Hydride',
-        'SLA': 'Sealed Lead Acid',
-        'VRLA': 'Valve Regulated Lead Acid',
-        'AGM': 'Absorbed Glass Mat',
-        'Gel': 'Gel Cell',
-        'Flooded': 'Flooded Lead Acid'
-    }
-    
-    return types.get(battery_type, battery_type)
 
-def calculate_activity_level(event_count, avg_charge, battery_events):
-    """
-    Calculate the activity level based on various factors
-    Returns: 'low', 'medium', or 'high'
-    """
-    score = 0
-    
-    # More events = more activity
-    if event_count > 1000: score += 3
-    elif event_count > 500: score += 2
-    elif event_count > 100: score += 1
-    
-    # Battery events weigh more
-    if battery_events > 5: score += 3
-    elif battery_events > 2: score += 2
-    elif battery_events > 0: score += 1
-    
-    # Charge variations
-    if avg_charge is not None:
-        if avg_charge < 50: score += 2
-        elif avg_charge < 80: score += 1
-    
-    if score >= 5: return 'high'
-    if score >= 3: return 'medium'
-    return 'low'
 
 def parse_time_with_offset(time_str):
     """
@@ -907,4 +821,4 @@ def parse_time_with_offset(time_str):
         logger.warning(f"Could not parse time part: {time_part}")
         time_obj = datetime.now().time()
     
-    return time_obj, tz_offset 
+    return time_obj, tz_offset

@@ -8,14 +8,12 @@ from .options import (
     backup_database,
     optimize_database,
     vacuum_database,
-    get_log_files,
-    get_log_content,
-    download_logs,
+    create_log_archive,
     get_system_info,
     get_filtered_logs,
     clear_logs,
     get_variable_config,
-    get_variable_config_row
+    get_variable_config_row,
 )
 
 from .api_options import api_options, api_options_compat

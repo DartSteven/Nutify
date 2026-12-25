@@ -1,0 +1,169 @@
+/* Label and value rows, device facts and measurement tables. */
+
+.stat-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  width: 100%;
+}
+
+.stat-row {
+  align-items: baseline;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.stat-row-value {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.trend_chart {
+  height: 275px;
+}
+
+.trend_table_wrap {
+  margin-top: 0.75rem;
+  overflow-x: auto;
+}
+
+.trend_table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  width: 100%;
+}
+
+.trend_table thead th,
+.trend_table td {
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-primary);
+  padding: 0.4rem 0.5rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+:root:is([data-ui-skin="next"], [data-ui-skin="console"]) #root .trend_table_wrap .trend_table thead th:not(:first-child) {
+  text-align: right;
+}
+
+.trend_table thead th {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.trend_table thead th:first-child,
+.trend_table td:first-child {
+  text-align: left;
+  white-space: normal;
+}
+
+.profile_editor {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.profile_editor_field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.profile_editor_field .stat-detail {
+  overflow-wrap: anywhere;
+}
+
+.profile_editor_actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.ups_info_page .ups_info_row--wrap {
+  grid-template-columns: 1rem minmax(0, 1fr);
+}
+
+.ups_info_page .ups_info_row--wrap .ups_info_row_value {
+  grid-column: 2;
+  text-align: left;
+}
+
+.header_top-date {
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .header_top-date {
+    display: none;
+  }
+}
+
+.stat-row--stacked {
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.stat-row--stacked .stat-row-value {
+  text-align: left;
+}
+
+/* Electricity prices by period. */
+.tariff_enable {
+  align-items: center;
+  display: flex;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.tariff_rule {
+  border: 1px solid var(--border-color);
+  border-radius: 0.6rem;
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 1rem;
+}
+
+.tariff_rule_fields {
+  align-items: end;
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.tariff_rule_fields label {
+  display: grid;
+  font-size: 0.85rem;
+  gap: 0.3rem;
+}
+
+.tariff_choices,
+.tariff_days {
+  align-items: center;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+}
+
+.tariff_choices legend {
+  font-size: 0.85rem;
+  margin-bottom: 0.3rem;
+}
+
+.tariff_choice {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 0.8rem;
+  padding: 0.25rem 0.7rem;
+}
+
+.tariff_choice.is-selected {
+  border-color: var(--nx-teal, #14b8a6);
+  box-shadow: inset 0 0 0 1px var(--nx-teal, #14b8a6);
+}

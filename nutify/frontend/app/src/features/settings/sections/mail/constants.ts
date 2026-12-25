@@ -6,7 +6,6 @@
 
 import type {
   MailFormState,
-  ReportSettingsState,
   ScheduleFormState,
 } from './types'
 
@@ -23,14 +22,6 @@ export const DEFAULT_MAIL_FORM: MailFormState = {
   renderMode: 'graphic',
   useTls: false,
   useStarttls: false,
-}
-
-export const DEFAULT_REPORT_SETTINGS: ReportSettingsState = {
-  selectedReports: [],
-  periodType: 'yesterday',
-  fromDate: '',
-  toDate: '',
-  mailConfigId: '',
 }
 
 export const DEFAULT_SCHEDULE_FORM: ScheduleFormState = {

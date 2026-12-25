@@ -186,7 +186,7 @@ export function registerMultiTargetFormRuntime(ctx) {
     ctx.actions.clearMultiTargetUsbSelection?.()
     if (elements.multiTargetLocalDesc) elements.multiTargetLocalDesc.value = ''
     if (elements.multiTargetTimezone) {
-      elements.multiTargetTimezone.value = ctx.actions.normalizeSetupTimezone('UTC', 'UTC')
+      elements.multiTargetTimezone.value = ctx.actions.getPreferredTimezone()
     }
     if (elements.multiTargetCurrency) {
       elements.multiTargetCurrency.value = ctx.actions.normalizeSetupCurrency('EUR', 'EUR')

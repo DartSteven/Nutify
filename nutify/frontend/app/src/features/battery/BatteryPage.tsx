@@ -8,10 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import {
-  LegacyRealtimeStreamChart,
+  RealtimeStreamChart,
   type RealtimeAxisConfig,
   type RealtimeSeriesConfig,
-} from '../../components/LegacyRealtimeStreamChart'
+} from '../../components/RealtimeStreamChart'
 import { LegacyApexChart } from '../../components/LegacyApexChart'
 import { MetricCard } from '../../components/MetricCard'
 import { PageHeader } from '../../components/PageHeader'
@@ -31,10 +31,10 @@ import {
   buildBatteryCombinedSeries,
   buildBatteryCombinedOptions,
 } from './batteryCharts'
-import { buildBatteryHealthAssessment } from './batteryHealthAssessment'
+import { deviceDetailsKey, getDeviceDetails } from '../../lib/api/device'
+import { BatteryDetailsPanel } from '../device/BatteryDetailsPanel'
 import { BatteryInsightsPanel } from './BatteryInsightsPanel'
 import {
-  asNullableNumber,
   asRecord,
   buildHistoryQuery,
   buildStatsQuery,
@@ -43,6 +43,9 @@ import {
   parseStatsPayload,
   readCurrent,
 } from './batteryPageSupport'
+import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
+import { asNullableNumber } from '../../lib/utils/numbers'
+import { formatMinMax } from '../../lib/utils/amounts'
 
 function parseHasHourData(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') {
@@ -60,17 +63,6 @@ function parseHasHourData(payload: unknown): boolean {
   }
 
   return false
-}
-
-function notifyRealtimeModeEnforced() {
-  const notifyFn = (window as Window & { notify?: (text: string, level: string, timeout?: number) => void }).notify
-  if (typeof notifyFn === 'function') {
-    notifyFn(
-      'Real Time mode enforced: waiting for 1 hour of data collection. You can switch to other modes from the time range menu.',
-      'warning',
-      5000,
-    )
-  }
 }
 
 export function BatteryPage() {
@@ -209,7 +201,6 @@ export function BatteryPage() {
   const realtimeCharge = useMemo(() => asNullableNumber(realtimeData.battery_charge), [realtimeData])
   const realtimeRuntimeSeconds = useMemo(() => asNullableNumber(realtimeData.battery_runtime), [realtimeData])
   const realtimeVoltage = useMemo(() => asNullableNumber(realtimeData.battery_voltage), [realtimeData])
-  const realtimeTemperature = useMemo(() => asNullableNumber(realtimeData.battery_temperature), [realtimeData])
 
   const charge = isRealtimeMode
     ? realtimeCharge ?? readCurrent(stats, metrics, 'battery_charge')
@@ -220,9 +211,6 @@ export function BatteryPage() {
   const voltage = isRealtimeMode
     ? realtimeVoltage ?? readCurrent(stats, metrics, 'battery_voltage')
     : readCurrent(stats, metrics, 'battery_voltage')
-  const temperature = isRealtimeMode
-    ? realtimeTemperature ?? readCurrent(stats, metrics, 'battery_temperature')
-    : readCurrent(stats, metrics, 'battery_temperature')
 
   const chargeStats = stats.battery_charge
   const runtimeStats = stats.battery_runtime
@@ -231,34 +219,36 @@ export function BatteryPage() {
   const combinedChartOptions = useMemo(
     () => buildBatteryCombinedOptions(
       timezone,
-      combinedSeries.flatMap((series) => series.data.map((point) => point.x)),
+      combinedSeries,
       period.mode === 'range' && period.rangeFrom !== period.rangeTo,
     ),
     [combinedSeries, period.mode, period.rangeFrom, period.rangeTo, timezone],
   )
 
-  const batteryType = String((isRealtimeMode ? realtimeData.battery_type : metrics.battery_type) ?? 'Unknown')
-  const batteryDateValue = String((isRealtimeMode ? realtimeData.battery_date : metrics.battery_date) ?? '').trim()
-  const manufacturerDateValue = String((isRealtimeMode ? realtimeData.battery_mfr_date : metrics.battery_mfr_date) ?? '').trim()
+  const { data: deviceDetails } = useQuery({
+    queryKey: deviceDetailsKey(activeTargetId),
+    queryFn: () => getDeviceDetails(activeTargetId),
+    refetchInterval: 15_000,
+  })
+  const batteryType = deviceDetails?.battery.type.value || 'Unknown'
+  const installationDateValue = deviceDetails?.battery.install_date.value ?? ''
+  const manufacturerDateValue = deviceDetails?.battery.mfr_date.value ?? ''
   const batteryStatusRows = useMemo(() => {
     const statusValue = String((isRealtimeMode ? realtimeData.ups_status : metrics.ups_status) ?? 'N/A')
-    const healthValue = charge > 0 ? `${charge.toFixed(1)}%` : 'N/A'
     const rows = [
-      { label: 'Status:', value: statusValue },
-      { label: 'Type:', value: batteryType },
-      { label: 'Health:', value: healthValue },
+      { label: 'Status', value: statusValue },
+      { label: 'Type', value: batteryType },
     ]
-    if (batteryDateValue) {
-      rows.push({ label: 'Battery Date:', value: batteryDateValue })
+    if (installationDateValue) {
+      rows.push({ label: 'Installation Date', value: installationDateValue })
     }
     if (manufacturerDateValue) {
-      rows.push({ label: 'Mfr Date:', value: manufacturerDateValue })
+      rows.push({ label: 'Manufacture Date', value: manufacturerDateValue })
     }
     return rows
   }, [
-    batteryDateValue,
+    installationDateValue,
     batteryType,
-    charge,
     manufacturerDateValue,
     metrics.ups_status,
     isRealtimeMode,
@@ -310,23 +300,19 @@ export function BatteryPage() {
     [],
   )
 
-  const healthAssessment = useMemo(
-    () => buildBatteryHealthAssessment(charge, runtimeSeconds / 60, voltage, temperature),
-    [charge, runtimeSeconds, temperature, voltage],
-  )
   const hasCombinedChartData = useMemo(
     () =>
-      !isRealtimeMode || combinedSeries.some((series) =>
+      combinedSeries.some((series) =>
         series.data.some((point) => Number.isFinite(point.x) && Number.isFinite(point.y)),
       ),
-    [combinedSeries, isRealtimeMode],
+    [combinedSeries],
   )
 
   return (
     <section className="dashboard-section battery_page">
       <PageHeader
         title="Battery Management"
-        subtitle="Comprehensive analysis of your UPS battery status and health"
+        subtitle="Comprehensive analysis of your UPS battery"
         actions={
           <PeriodCompactControl
             value={draftPeriod}
@@ -339,8 +325,8 @@ export function BatteryPage() {
 
       <div className="stats_grid">
         <MetricCard title="Battery Charge" value={`${charge.toFixed(1)}%`} periodLabel={formatPeriodLabel(period)} detail={`Min ${(chargeStats?.min ?? 0).toFixed(1)}% | Max ${(chargeStats?.max ?? 0).toFixed(1)}%`} icon="fa-battery-full" />
-        <MetricCard title="Runtime Remaining" value={`${(runtimeSeconds / 60).toFixed(1)} min`} periodLabel={formatPeriodLabel(period)} detail={`Min ${((runtimeStats?.min ?? 0) / 60).toFixed(1)}min | Max ${((runtimeStats?.max ?? 0) / 60).toFixed(1)}min`} icon="fa-clock" />
-        <MetricCard title="Battery Voltage" value={`${voltage.toFixed(1)} V`} periodLabel={formatPeriodLabel(period)} detail={`Min ${(voltageStats?.min ?? 0).toFixed(1)}V | Max ${(voltageStats?.max ?? 0).toFixed(1)}V`} icon="fa-bolt" />
+        <MetricCard title="Runtime Remaining" value={`${(runtimeSeconds / 60).toFixed(1)} min`} periodLabel={formatPeriodLabel(period)} detail={formatMinMax(runtimeStats, isRealtimeMode ? runtimeSeconds : null, 'min', 60)} icon="fa-clock" />
+        <MetricCard title="Battery Voltage" value={`${voltage.toFixed(1)} V`} periodLabel={formatPeriodLabel(period)} detail={formatMinMax(voltageStats, isRealtimeMode ? voltage : null, 'V')} icon="fa-bolt" />
         <MetricCard title="Battery Status" value="" periodLabel={formatPeriodLabel(period)} rows={batteryStatusRows} icon="fa-circle-info" />
       </div>
 
@@ -352,7 +338,7 @@ export function BatteryPage() {
           </div>
           <div className="chart_container chart_container--lg">
             {isRealtimeMode ? (
-              <LegacyRealtimeStreamChart
+              <RealtimeStreamChart
                 key={`battery-realtime-${String(activeTargetId ?? 'single')}`}
                 chartId="batteryRealtimeChart"
                 latestData={realtimeData}
@@ -367,18 +353,9 @@ export function BatteryPage() {
         </article>
       ) : null}
 
-      <BatteryInsightsPanel
-        history={history}
-        timezone={timezone}
-        charge={charge}
-        runtimeSeconds={runtimeSeconds}
-        voltage={voltage}
-        temperature={temperature}
-        health={healthAssessment}
-        batteryType={batteryType}
-        batteryDate={batteryDateValue}
-        manufacturerDate={manufacturerDateValue}
-      />
+      {deviceDetails ? <BatteryDetailsPanel details={deviceDetails} targetId={activeTargetId} /> : null}
+
+      <BatteryInsightsPanel history={history} timezone={timezone} />
     </section>
   )
 }

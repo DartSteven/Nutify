@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { confirmAction } from '../../../i18n/translate'
 import {
   getAdvancedNutConfig,
   getAdvancedNutDocs,
@@ -38,6 +39,7 @@ import {
   setClockFormatPreference,
   type ClockFormatPreference,
 } from '../../../lib/utils/timePreferences'
+import { DateFormatSelect } from './shared/DateFormatSelect'
 import {
   DEFAULT_INITIAL_SETUP,
   DEFAULT_TARGET_FORM,
@@ -313,7 +315,7 @@ export function AdvancedNutSection() {
   }
 
   const onDeleteTarget = async (targetId: number, targetName: string) => {
-    if (!window.confirm(`Delete target "${targetName}"? Stored snapshots for this target will also be removed.`)) {
+    if (!confirmAction(`Delete target "${targetName}"? Stored snapshots for this target will also be removed.`)) {
       return
     }
     await deleteTarget(targetId)
@@ -359,7 +361,7 @@ export function AdvancedNutSection() {
         <div className="options_card">
           <div className="card_header">
             <h2>Clock</h2>
-            <p className="card_subtitle">Control TopBar time format. This is a browser preference.</p>
+            <p className="card_subtitle">Control the time and date format of the top bar. This is a browser preference.</p>
           </div>
           <div className="options_nutify_body">
             <div className="options_notification_card" style={{ marginBottom: 0 }}>
@@ -393,6 +395,7 @@ export function AdvancedNutSection() {
                   </div>
                 </div>
               </div>
+              <DateFormatSelect id="advanced_date_format" />
             </div>
           </div>
         </div>

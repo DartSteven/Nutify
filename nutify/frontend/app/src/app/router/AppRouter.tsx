@@ -5,12 +5,13 @@
  */
 
 import { useMemo } from 'react'
+import { PageError } from './PageError'
 import { Navigate, Outlet, RouterProvider, createBrowserRouter } from 'react-router-dom'
 
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { AuthLayout } from '../layouts/AuthLayout'
 import { SetupLayout } from '../layouts/SetupLayout'
-import { MainPage } from '../../features/main/MainPage'
+import { HomePage } from '../../features/main/HomePage'
 import { MultiUpsPage } from '../../features/multi_ups/MultiUpsPage'
 import { EnergyPage } from '../../features/energy/EnergyPage'
 import { PowerPage } from '../../features/power/PowerPage'
@@ -23,7 +24,6 @@ import { UpsRwPage } from '../../features/upsrw/UpsRwPage'
 import { SettingsPage } from '../../features/settings/SettingsPage'
 import { LoginPage } from '../../features/auth/LoginPage'
 import { SetupPage } from '../../features/auth/SetupPage'
-import { AdminPage } from '../../features/auth/AdminPage'
 import { WizardPage } from '../../features/setup/WizardPage'
 import { ApiDocsPage } from '../../features/api/ApiDocsPage'
 import { ReportsPage } from '../../features/reports/ReportsPage'
@@ -69,6 +69,7 @@ function SetupGuard() {
 function buildRouter() {
   return createBrowserRouter([
     {
+      errorElement: <PageError />,
       element: <SetupGuard />,
       children: [
         {
@@ -83,6 +84,7 @@ function buildRouter() {
       ],
     },
     {
+      errorElement: <PageError />,
       element: <AuthLayout />,
       children: [
         { path: '/auth/login', element: <LoginPage /> },
@@ -90,14 +92,15 @@ function buildRouter() {
       ],
     },
     {
+      errorElement: <PageError />,
       element: <AuthGuard />,
       children: [
         {
           element: <DashboardLayout />,
           children: [
-            { path: '/', element: <MainPage /> },
-            { path: '/index', element: <MainPage /> },
-            { path: '/websocket-test', element: <MainPage /> },
+            { path: '/', element: <HomePage /> },
+            { path: '/index', element: <HomePage /> },
+            { path: '/websocket-test', element: <HomePage /> },
             { path: '/multi-ups', element: <MultiUpsPage /> },
             { path: '/energy', element: <EnergyPage /> },
             { path: '/power', element: <PowerPage /> },
@@ -118,7 +121,7 @@ function buildRouter() {
             { path: '/options/logs', element: <SettingsPage /> },
             { path: '/options/scripts', element: <SettingsPage /> },
             { path: '/options/system', element: <SettingsPage /> },
-            { path: '/auth/admin', element: <AdminPage /> },
+            { path: '/auth/admin', element: <Navigate to="/settings?view=system&tab=admin" replace /> },
             { path: '/api', element: <ApiDocsPage /> },
             { path: '/reports', element: <ReportsPage /> },
             { path: '/reports/new', element: <ReportsPage /> },

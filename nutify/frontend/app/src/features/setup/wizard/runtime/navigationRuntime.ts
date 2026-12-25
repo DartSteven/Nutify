@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { confirmAction } from '../../../../i18n/translate'
 
 export function registerNavigationRuntime(ctx) {
   const { elements, state } = ctx
@@ -161,7 +162,7 @@ export function registerNavigationRuntime(ctx) {
 
   ctx.actions.goToPreviousStep = function goToPreviousStep() {
     if (state.currentStep === 6) {
-      if (window.confirm('Are you sure you want to go back? This will delete the configuration files you just created.')) {
+      if (confirmAction('Are you sure you want to go back? This will delete the configuration files you just created.')) {
         fetch('/nut_config/api/delete-config', { method: 'POST', headers: { 'Content-Type': 'application/json' } })
           .then((response) => response.json())
           .catch((error) => console.error('Error deleting configuration:', error))

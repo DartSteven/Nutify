@@ -10,8 +10,11 @@ from core.db.ups.cache import websocket
 from core.logger import system_logger as logger
 from flask import current_app
 from .connection import normalize_metrics, run_upsc_command
+from .live_variables import mark_unreachable, remember_variables
 from .notifications import dispatch_target_event_notifications
+from .power_samples import drop_power_spikes
 from .power_events import collect_poll_failure_events, collect_poll_success_events, collect_power_transition_events
+from .status_events import collect_status_events
 from .storage import (
     coerce_int,
     enabled_targets_count,
@@ -112,6 +115,7 @@ class _MultiTargetMinuteBuffer:
         if not samples:
             return {}
 
+        samples = drop_power_spikes(samples)
         sums: Dict[str, float] = {}
         counts: Dict[str, int] = {}
         latest_text_values: Dict[str, object] = {}
@@ -344,6 +348,8 @@ def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
         if not success:
             failed += 1
             outage_events = collect_poll_failure_events(target.id)
+            if 'COMMBAD' in outage_events:
+                mark_unreachable(target.id)
             offline_status = _persist_error_state(
                 target=target,
                 policy=policy,
@@ -383,6 +389,7 @@ def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
             continue
 
         metrics = normalize_metrics(raw_payload, target_id=target.id)
+        remember_variables(target.id, raw_payload)
 
         try:
             _minute_buffer.add_sample(
@@ -413,7 +420,8 @@ def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
                     event_type=recovery_event,
                     metrics=metrics,
                 )
-            for power_event in collect_power_transition_events(target.id, metrics):
+            state_events = collect_power_transition_events(target.id, metrics) + collect_status_events(target.id, metrics)
+            for power_event in state_events:
                 _emit_lifecycle_event(
                     target=target,
                     policy=policy,

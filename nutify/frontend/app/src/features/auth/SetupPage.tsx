@@ -42,13 +42,13 @@ export function SetupPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="page_stack">
       <div>
-        <h1 className="text-3xl font-semibold text-slate-100">Initial Admin Setup</h1>
-        <p className="mt-2 text-sm text-slate-400">Create the first dashboard account for Nutify.</p>
+        <h1>Initial Admin Setup</h1>
+        <p className="report_hint">Create the first dashboard account for Nutify.</p>
       </div>
 
-      <form className="space-y-4" onSubmit={(event) => void handleSubmit(event)}>
+      <form className="card_stack" onSubmit={(event) => void handleSubmit(event)}>
         <label className="field-group">
           <span className="field-label">Username</span>
           <input className="input-base" value={username} onChange={(event) => setUsername(event.target.value)} />
@@ -74,9 +74,9 @@ export function SetupPage() {
           />
         </label>
 
-        {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+        {error ? <p role="alert">{error}</p> : null}
 
-        <button className="btn-primary w-full" type="submit" disabled={pending}>
+        <button className="btn-primary" type="submit" disabled={pending}>
           {pending ? 'Creating account...' : 'Create account'}
         </button>
       </form>

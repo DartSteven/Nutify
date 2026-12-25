@@ -101,13 +101,6 @@ export async function saveOperationSettings(input: Partial<OperationSettings>, t
   )
 }
 
-export async function updatePollingInterval(pollingInterval: number) {
-  return requestSettingsJson('/api/settings/polling-interval', {
-    method: 'POST',
-    body: JSON.stringify({ polling_interval: pollingInterval }),
-  })
-}
-
 export async function getInitialSetupOptions() {
   return requestSettingsJson('/api/options/options-from-initial-setup')
 }
@@ -264,20 +257,12 @@ export async function getMailConfigs(_targetId: number | null) {
   return requestSettingsJson('/api/settings/mail/all')
 }
 
-export async function getMailConfig(_targetId: number | null) {
-  return requestSettingsJson('/api/settings/mail')
-}
-
 export async function getMailConfigById(configId: number, _targetId: number | null) {
   return requestSettingsJson(`/api/settings/mail/${configId}`)
 }
 
 export async function getMailProviders(_targetId: number | null) {
   return requestSettingsJson('/api/settings/mail/providers')
-}
-
-export async function getMailProviderConfig(provider: string, _targetId: number | null) {
-  return requestSettingsJson(`/api/settings/mail/providers/${encodeURIComponent(provider)}`)
 }
 
 export async function saveMailConfig(input: JsonRecord, _targetId: number | null) {
@@ -318,16 +303,6 @@ export async function deleteMailConfig(configId: number, _targetId: number | nul
   return requestSettingsJson(`/api/settings/mail/${configId}`, { method: 'DELETE' })
 }
 
-export async function testMailConfig(configId: number, toEmail: string, _targetId: number | null) {
-  return requestSettingsJson(
-    `/api/settings/mail/${configId}/test`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ to_email: toEmail, is_test: true }),
-    },
-  )
-}
-
 export async function testMailRawConfig(input: JsonRecord, _targetId: number | null) {
   return requestSettingsJson(
     '/api/settings/mail/test',
@@ -340,10 +315,6 @@ export async function testMailRawConfig(input: JsonRecord, _targetId: number | n
 
 export async function getNotificationSettings(targetId: number | null) {
   return requestSettingsJson('/api/settings/nutify', {}, targetId)
-}
-
-export async function getNotificationSettingsByEmail(emailId: number, targetId: number | null) {
-  return requestSettingsJson(`/api/settings/nutify/by-email/${emailId}`, {}, targetId)
 }
 
 export async function updateNotificationSetting(
@@ -361,20 +332,6 @@ export async function updateNotificationSetting(
         enabled,
         id_email: idEmail,
       }),
-    },
-    targetId,
-  )
-}
-
-export async function updateNotificationSettingsBatch(
-  input: Array<{ event_type: string; enabled: boolean; id_email: number | null }>,
-  targetId: number | null,
-) {
-  return requestSettingsJson(
-    '/api/settings/nutify',
-    {
-      method: 'POST',
-      body: JSON.stringify(input),
     },
     targetId,
   )

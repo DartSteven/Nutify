@@ -8,10 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
 import {
-  LegacyRealtimeStreamChart,
+  RealtimeStreamChart,
   type RealtimeAxisConfig,
   type RealtimeSeriesConfig,
-} from '../../components/LegacyRealtimeStreamChart'
+} from '../../components/RealtimeStreamChart'
 import { LegacyApexChart } from '../../components/LegacyApexChart'
 import { MetricCard } from '../../components/MetricCard'
 import { PageHeader } from '../../components/PageHeader'
@@ -27,19 +27,23 @@ import { getAllUpsData } from '../../lib/api/ups'
 import { useCacheWebSocketManager } from '../../lib/realtime/cacheWebSocketManager'
 import { useAppStore } from '../../store/appStore'
 import { formatCsvTimestamp, spansMultipleLocalDates } from '../../lib/utils/chartDateTime'
+import type { TrendGroup } from '../../lib/api/device'
+import { DeviceTrendsPanel } from '../device/DeviceTrendsPanel'
 import { VoltageInsightsPanel } from './VoltageInsightsPanel'
 import {
-  asNullableNumber,
   asRecord,
   buildHistoryQuery,
   formatVoltageTime,
   lastPositiveValue,
   metricCurrent,
-  notifyRealtimeModeEnforced,
   parseHistoryPayload,
   parseHasHourData,
   parseMetricsPayload,
 } from './voltagePageSupport'
+import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
+import { asNullableNumber } from '../../lib/utils/numbers'
+
+const VOLTAGE_TREND_GROUPS: TrendGroup[] = ['voltage', 'current', 'frequency']
 
 export function VoltagePage() {
   const bootstrap = useAppStore((state) => state.bootstrap)
@@ -188,6 +192,10 @@ export function VoltagePage() {
   const inputVoltageMin = historyInputVoltageValues.length > 0 ? Math.min(...historyInputVoltageValues) : null
   const inputVoltageMax = historyInputVoltageValues.length > 0 ? Math.max(...historyInputVoltageValues) : null
 
+  const outputVoltage = isRealtimeMode
+    ? asNullableNumber(realtimeData.output_voltage) ?? metricCurrent(metrics, history, 'output_voltage')
+    : metricCurrent(metrics, history, 'output_voltage')
+
   const fallbackInputVoltage = lastPositiveValue(history.input_voltage)
   const fallbackNominalVoltage = lastPositiveValue(history.input_voltage_nominal)
   const fallbackTransferLow = lastPositiveValue(history.input_transfer_low)
@@ -208,29 +216,16 @@ export function VoltagePage() {
       ? `Min ${inputVoltageMin.toFixed(1)}V | Max ${inputVoltageMax.toFixed(1)}V`
       : undefined
 
-  const voltageSeries = useMemo(() => {
-    const series = [
-      { name: 'INPUT VOLTAGE', data: history.input_voltage.map((point) => ({ x: point.timestamp, y: point.value })) },
+  const voltageSeries = useMemo(
+    () => [
+      { name: 'INPUT VOLTAGE', points: history.input_voltage },
+      { name: 'OUTPUT VOLTAGE', points: history.output_voltage },
+      { name: 'INPUT NOMINAL', points: history.input_voltage_nominal },
     ]
-    if (history.output_voltage.length > 0) {
-      series.push({
-        name: 'OUTPUT VOLTAGE',
-        data: history.output_voltage.map((point) => ({ x: point.timestamp, y: point.value })),
-      })
-    }
-    if (history.input_voltage_nominal.length > 0) {
-      series.push({
-        name: 'INPUT NOMINAL',
-        data: history.input_voltage_nominal.map((point) => ({ x: point.timestamp, y: point.value })),
-      })
-    } else if (history.input_voltage.length > 0) {
-      series.push({
-        name: 'INPUT NOMINAL',
-        data: history.input_voltage.map((point) => ({ x: point.timestamp, y: displayNominalVoltage })),
-      })
-    }
-    return series
-  }, [displayNominalVoltage, history.input_voltage, history.input_voltage_nominal, history.output_voltage])
+      .filter((series) => series.points.length > 0)
+      .map((series) => ({ name: series.name, data: series.points.map((point) => ({ x: point.timestamp, y: point.value })) })),
+    [history.input_voltage, history.input_voltage_nominal, history.output_voltage],
+  )
 
   const voltageChartSpansMultipleDates = useMemo(
     () => (
@@ -268,16 +263,16 @@ export function VoltagePage() {
     return {
       chart: {
         type: 'line',
-        height: 350,
+        height: '100%',
         animations: { enabled: true, easing: 'linear', dynamicAnimation: { speed: 1000 } },
         toolbar: {
           show: true,
           export: { csv: { categoryFormatter: (value: number) => formatCsvTimestamp(value, timezone) } },
         },
       },
-      stroke: { curve: 'smooth', width: strokeWidths, dashArray: dashArrays },
+      stroke: { curve: 'straight', width: strokeWidths, dashArray: dashArrays },
       colors,
-      legend: { show: true, position: 'top' },
+      legend: { show: true, showForSingleSeries: true, position: 'top' },
       xaxis: {
         type: 'datetime',
         labels: {
@@ -296,27 +291,29 @@ export function VoltagePage() {
 
   const transferSeries = useMemo(
     () => [
-      { name: 'INPUT TRANSFER LOW', data: history.input_voltage.map((point) => ({ x: point.timestamp, y: displayTransferLow })) },
-      { name: 'INPUT TRANSFER HIGH', data: history.input_voltage.map((point) => ({ x: point.timestamp, y: displayTransferHigh })) },
-      { name: 'NOMINAL REFERENCE', data: history.input_voltage.map((point) => ({ x: point.timestamp, y: displayNominalVoltage })) },
-    ],
-    [displayNominalVoltage, displayTransferHigh, displayTransferLow, history.input_voltage],
+      { name: 'INPUT TRANSFER LOW', points: history.input_transfer_low },
+      { name: 'INPUT TRANSFER HIGH', points: history.input_transfer_high },
+      { name: 'NOMINAL REFERENCE', points: history.input_voltage_nominal },
+    ]
+      .filter((series) => series.points.length > 0)
+      .map((series) => ({ name: series.name, data: series.points.map((point) => ({ x: point.timestamp, y: point.value })) })),
+    [history.input_transfer_high, history.input_transfer_low, history.input_voltage_nominal],
   )
 
   const hasVoltageChartData = useMemo(
     () =>
-      !isRealtimeMode || voltageSeries.some((series) =>
+      voltageSeries.some((series) =>
         series.data.some((point) => Number.isFinite(point.x) && Number.isFinite(point.y)),
       ),
-    [isRealtimeMode, voltageSeries],
+    [voltageSeries],
   )
 
   const hasTransferChartData = useMemo(
     () =>
-      !isRealtimeMode || transferSeries.some((series) =>
+      transferSeries.some((series) =>
         series.data.some((point) => Number.isFinite(point.x) && Number.isFinite(point.y)),
       ),
-    [isRealtimeMode, transferSeries],
+    [transferSeries],
   )
 
   const hasVoltageMonitorCard = isRealtimeMode || hasVoltageChartData
@@ -327,16 +324,16 @@ export function VoltagePage() {
     () => ({
       chart: {
         type: 'line',
-        height: 350,
+        height: '100%',
         animations: { enabled: true, easing: 'linear', dynamicAnimation: { speed: 1000 } },
         toolbar: {
           show: true,
           export: { csv: { categoryFormatter: (value: number) => formatCsvTimestamp(value, timezone) } },
         },
       },
-      stroke: { curve: 'smooth', width: [2, 2, 1], dashArray: [0, 0, 5] },
-      colors: ['#FF4560', '#FF4560', '#546E7A'],
-      legend: { show: true, position: 'top' },
+      stroke: { curve: 'straight', width: 2 },
+      colors: transferSeries.map((series) => (series.name === 'NOMINAL REFERENCE' ? '#546E7A' : '#FF4560')),
+      legend: { show: true, showForSingleSeries: true, position: 'top' },
       xaxis: {
         type: 'datetime',
         labels: {
@@ -351,7 +348,7 @@ export function VoltagePage() {
       },
       yaxis: { labels: { formatter: (value: number) => `${value.toFixed(1)}V` } },
     }),
-    [timezone, voltageChartSpansMultipleDates],
+    [timezone, transferSeries, voltageChartSpansMultipleDates],
   )
 
   const realtimeVoltageAxes = useMemo<RealtimeAxisConfig[]>(
@@ -410,6 +407,9 @@ export function VoltagePage() {
             icon="fa-bolt"
           />
         ) : null}
+        {outputVoltage > 0 ? (
+          <MetricCard title="Output Voltage" value={`${outputVoltage.toFixed(1)} V`} periodLabel="Now" icon="fa-bolt" />
+        ) : null}
         {hasNominalVoltageData ? (
           <MetricCard title="Nominal Voltage" value={`${displayNominalVoltage.toFixed(1)} V`} periodLabel="Reference" icon="fa-circle-info" />
         ) : null}
@@ -424,7 +424,7 @@ export function VoltagePage() {
             </div>
             <div className="chart_container chart_container--md">
               {isRealtimeMode ? (
-                <LegacyRealtimeStreamChart
+                <RealtimeStreamChart
                   key={`voltage-realtime-${String(activeTargetId ?? 'single')}`}
                   chartId="voltageRealtimeChart"
                   latestData={realtimeData}
@@ -447,7 +447,7 @@ export function VoltagePage() {
             </div>
             <div className="chart_container chart_container--md">
               {isRealtimeMode ? (
-                <LegacyRealtimeStreamChart
+                <RealtimeStreamChart
                   key={`voltage-thresholds-realtime-${String(activeTargetId ?? 'single')}`}
                   chartId="voltageThresholdsRealtimeChart"
                   latestData={realtimeData}
@@ -471,6 +471,8 @@ export function VoltagePage() {
         displayTransferHigh={displayTransferHigh}
         timezone={timezone}
       />
+
+      <DeviceTrendsPanel groups={VOLTAGE_TREND_GROUPS} period={period} timezone={timezone} targetId={activeTargetId} />
     </section>
   )
 }

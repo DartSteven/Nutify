@@ -13,7 +13,8 @@ import { useCacheWebSocketManager } from '../../lib/realtime/cacheWebSocketManag
 import { useAppStore } from '../../store/appStore'
 import { PageHeader } from '../../components/PageHeader'
 import { loadMainPanelData } from './mainPanelData'
-import { MainRealtimeChart } from './MainRealtimeChart'
+import { RealtimeStreamChart, type RealtimeAxisConfig, type RealtimeSeriesConfig } from '../../components/RealtimeStreamChart'
+import { asNullableNumber } from '../../lib/utils/numbers'
 import {
   asRecord,
   convertUtcTimeToLocal,
@@ -25,6 +26,31 @@ import {
   getAlertSeverity,
   getEventIcon,
 } from './mainPageSupport'
+
+const PERFORMANCE_AXES: RealtimeAxisConfig[] = [
+  { id: 'power-axis', position: 'left', title: 'Power (W)', color: '#00c853', min: 0, suggestedMax: 100 },
+  { id: 'load-axis', position: 'right', title: 'Load (%)', color: '#FF69B4', min: 0, suggestedMax: 100 },
+]
+
+const PERFORMANCE_SERIES: RealtimeSeriesConfig[] = [
+  {
+    key: 'power',
+    name: 'Real Power',
+    color: '#00c853',
+    fillColor: 'rgba(0, 200, 83, 0.18)',
+    yAxisId: 'power-axis',
+    unit: 'W',
+    value: (payload) => asNullableNumber(payload.ups_realpower),
+  },
+  {
+    key: 'load',
+    name: 'System Load',
+    color: '#FF69B4',
+    yAxisId: 'load-axis',
+    unit: '%',
+    value: (payload) => asNullableNumber(payload.ups_load),
+  },
+]
 
 export function MainPage() {
   const bootstrap = useAppStore((state) => state.bootstrap)
@@ -177,10 +203,12 @@ export function MainPage() {
             <h2>System Performance</h2>
           </div>
           <div className="chart_container" id="performanceChart">
-            <MainRealtimeChart
-              key={String(activeTargetId ?? 'single')}
-              latestData={asRecord(latestSnapshot)}
+            <RealtimeStreamChart
+              chartId="mainRealtimeChart"
+              latestData={latestSnapshot}
               pollingIntervalMs={dataPollingIntervalMs}
+              series={PERFORMANCE_SERIES}
+              axes={PERFORMANCE_AXES}
             />
           </div>
         </article>

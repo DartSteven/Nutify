@@ -4,6 +4,8 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
+import { STATUS_EVENT_LABELS } from '../../lib/upsStatusEvents'
+
 export type EventsApiRow = {
   id: number
   event_type: string
@@ -21,7 +23,7 @@ export type StatsSnapshot = {
 
 export type NotificationPermission = 'default' | 'denied' | 'granted'
 
-const EVENT_TYPE_LABELS: Record<string, string> = {
+export const EVENT_TYPE_LABELS: Record<string, string> = {
   ONBATT: 'On Battery',
   ONLINE: 'Online',
   LOWBATT: 'Low Battery',
@@ -31,6 +33,7 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   REPLBATT: 'Replace Battery',
   NOCOMM: 'No Communication',
   NOPARENT: 'No Parent',
+  ...STATUS_EVENT_LABELS,
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

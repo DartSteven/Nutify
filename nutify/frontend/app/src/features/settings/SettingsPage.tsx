@@ -21,6 +21,7 @@ import { OperationsSection } from './sections/OperationsSection'
 import { AdminSection } from './sections/AdminSection'
 import { AboutSection } from './sections/AboutSection'
 import { ScriptActionsSection } from './sections/ScriptActionsSection'
+import { AppSection } from './sections/AppSection'
 import { AuthenticationSection } from './sections/AuthenticationSection'
 
 type SettingsScope = 'target' | 'system'
@@ -132,6 +133,14 @@ const SETTINGS_TABS: SettingsTab[] = [
     legacyContentId: 'Scripts_tab',
   },
   {
+    id: 'app',
+    label: 'App',
+    icon: 'fa-mobile-alt',
+    scope: 'system',
+    legacyDataTab: 'App',
+    legacyContentId: 'App_tab',
+  },
+  {
     id: 'about',
     label: 'About',
     icon: 'fa-home-user',
@@ -177,6 +186,7 @@ const TAB_DESCRIPTIONS: Record<string, string> = {
   renamer: 'Map vendor-specific NUT variables into Nutify canonical metrics.',
   operations: 'Build and validate derived values from available UPS telemetry.',
   scripts: 'Create guarded shell actions triggered by target battery conditions.',
+  app: 'Install Nutify, enable notifications on this device, and choose the language.',
   about: 'Review release, project, support, and license information.',
 }
 
@@ -260,6 +270,8 @@ function renderTab(tabId: string) {
       return <AdminSection />
     case 'authentication':
       return <AuthenticationSection />
+    case 'app':
+      return <AppSection />
     case 'about':
       return <AboutSection />
     case 'scripts':
@@ -298,7 +310,7 @@ export function SettingsPage() {
         if (tab.scope !== settingsView) {
           return false
         }
-        if (tab.id === 'about') {
+        if (tab.id === 'about' || tab.id === 'app') {
           return true
         }
         if (tab.id === 'authentication') {
@@ -334,7 +346,7 @@ export function SettingsPage() {
     return (
       <section className="page">
         <article className="options_card">
-          <p className="text-sm text-slate-400">
+          <p>
             No settings tabs are available for your account in this scope.
           </p>
         </article>

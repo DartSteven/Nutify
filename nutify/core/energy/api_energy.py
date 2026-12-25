@@ -8,9 +8,7 @@ from datetime import datetime, timedelta, timezone, time
 from sqlalchemy import func
 import pytz
 
-from core.db.ups import (
-    get_ups_model, data_lock, VariableConfig
-)
+from core.db.ups import get_ups_model, data_lock
 from core.logger import energy_logger as logger
 from core.multi_nut.domain_proxy import (
     build_energy_cost_series,
@@ -22,10 +20,7 @@ from core.multi_nut.domain_proxy import (
 )
 
 # Import functions from energy module
-from .energy import (
-    get_energy_data, get_energy_rate, calculate_cost_distribution,
-    get_cost_trend_for_range, format_cost_series, calculate_energy_stats, format_realtime_data
-)
+from .energy import get_energy_data, get_cost_trend_for_range, format_cost_series
 
 def register_api_routes(app):
     """Register all API routes for the energy section"""
@@ -189,7 +184,7 @@ def register_api_routes(app):
                     end_time = end_time_local.astimezone(pytz.UTC)
                     
                     # Detailed logging for debugging
-                    logger.debug(f"RANGE query parameters:")
+                    logger.debug("RANGE query parameters:")
                     logger.debug(f"  Local timezone: {tz.zone}")
                     logger.debug(f"  From date: {from_time}, To date: {to_time}")
                     logger.debug(f"  Start time (local): {start_time_local.isoformat()}")
@@ -222,7 +217,7 @@ def register_api_routes(app):
                 start_time = start_time_local.astimezone(pytz.UTC)
                 
                 # Detailed logging for debugging
-                logger.debug(f"REALTIME query parameters:")
+                logger.debug("REALTIME query parameters:")
                 logger.debug(f"  Local timezone: {tz.zone}")
                 logger.debug(f"  Current time (local): {end_time_local.isoformat()}")
                 logger.debug(f"  Start time (local): {start_time_local.isoformat()}")
@@ -241,11 +236,11 @@ def register_api_routes(app):
                 
                 # Check if we have ups_realpower data
                 if data and hasattr(data[0], 'ups_realpower') and any(d.ups_realpower is not None for d in data):
-                    logger.debug(f"REALTIME using ups_realpower data")
+                    logger.debug("REALTIME using ups_realpower data")
                     series = format_cost_series(data, 'realtime')
                 else:
                     # If no ups_realpower data, try load and nominal power
-                    logger.debug(f"REALTIME falling back to calculated values")
+                    logger.debug("REALTIME falling back to calculated values")
                     series = format_cost_series(data, 'calculated')
 
             elif period_type == 'today':
@@ -276,7 +271,7 @@ def register_api_routes(app):
                 end_time = end_time_local.astimezone(pytz.UTC)
                 
                 # Comprehensive logging for debugging
-                logger.debug(f"TODAY query parameters:")
+                logger.debug("TODAY query parameters:")
                 logger.debug(f"  Local timezone: {tz.zone}")
                 logger.debug(f"  Current time (local): {now_local.isoformat()}")
                 logger.debug(f"  Today's date (local): {today_local.isoformat()}")
@@ -303,29 +298,9 @@ def register_api_routes(app):
                     logger.debug("TODAY (logic copied from DAY) trying 'hrs' data...")
                     series = format_cost_series(data, 'hrs')
                 
-                # 2. Try aggregated minutes if hrs failed
+                # 2. Try calculated values if hourly data is missing
                 if not series:
-                    logger.debug("TODAY (logic copied from DAY) 'hrs' failed, trying aggregation...")
-                    has_realpower_data = data and hasattr(data[0], 'ups_realpower') and any(d.ups_realpower is not None for d in data)
-                    if has_realpower_data:
-                         # Assuming aggregate_minute_data_to_hourly_series exists and works as intended
-                         try:
-                             # Try importing the aggregation function if it exists
-                             from .energy import aggregate_minute_data_to_hourly_series
-                             series = aggregate_minute_data_to_hourly_series(data)
-                             if series: logger.debug(f"TODAY (logic copied from DAY) aggregation succeeded ({len(series)} points)")
-                             else: logger.debug("TODAY (logic copied from DAY) aggregation failed or returned empty")
-                         except ImportError:
-                             logger.warning("TODAY (logic copied from DAY) aggregate_minute_data_to_hourly_series function not found.")
-                             series = [] # Ensure series is empty if function missing
-                         except Exception as agg_err:
-                             logger.error(f"TODAY (logic copied from DAY) error during aggregation: {agg_err}")
-                             series = []
-                    else: logger.debug("TODAY (logic copied from DAY) no ups_realpower data for aggregation")
-
-                # 3. Try calculated if both failed
-                if not series:
-                    logger.debug("TODAY (logic copied from DAY) aggregation failed, trying 'calculated'...")
+                    logger.debug("TODAY (logic copied from DAY) no 'hrs' data, trying 'calculated'...")
                     has_calc_data = data and hasattr(data[0], 'ups_load') and hasattr(data[0], 'ups_realpower_nominal') and any(d.ups_load is not None and d.ups_realpower_nominal is not None for d in data)
                     if has_calc_data:
                         series = format_cost_series(data, 'calculated')
@@ -333,7 +308,7 @@ def register_api_routes(app):
                         else: logger.debug("TODAY (logic copied from DAY) 'calculated' failed")
                     else: logger.debug("TODAY (logic copied from DAY) no ups_load/nominal data for calculation")
                 
-                # 4. Ensure empty list if all failed
+                # 3. Ensure empty list if all failed
                 if not series:
                      series = []
                      logger.warning("TODAY (logic copied from DAY) All data formatting attempts failed, returning empty series.")
@@ -356,7 +331,7 @@ def register_api_routes(app):
                     end_time = end_time_local.astimezone(pytz.UTC)
                     
                     # Detailed logging for debugging
-                    logger.debug(f"DAY query parameters:")
+                    logger.debug("DAY query parameters:")
                     logger.debug(f"  Local timezone: {tz.zone}")
                     logger.debug(f"  Requested date: {from_time}")
                     logger.debug(f"  Date parsed as: {date_local.isoformat()}")
@@ -388,19 +363,9 @@ def register_api_routes(app):
                     logger.debug("DAY trying 'hrs' data...")
                     series = format_cost_series(data, 'hrs')
                 
-                # 2. Try aggregated minutes if hrs failed
+                # 2. Try calculated values if hourly data is missing
                 if not series:
-                    logger.debug("DAY 'hrs' failed, trying aggregation...")
-                    has_realpower_data = data and hasattr(data[0], 'ups_realpower') and any(d.ups_realpower is not None for d in data)
-                    if has_realpower_data:
-                         series = aggregate_minute_data_to_hourly_series(data)
-                         if series: logger.debug(f"DAY aggregation succeeded ({len(series)} points)")
-                         else: logger.debug("DAY aggregation failed")
-                    else: logger.debug("DAY no ups_realpower data for aggregation")
-
-                # 3. Try calculated if both failed
-                if not series:
-                    logger.debug("DAY aggregation failed, trying 'calculated'...")
+                    logger.debug("DAY no 'hrs' data, trying 'calculated'...")
                     has_calc_data = data and hasattr(data[0], 'ups_load') and hasattr(data[0], 'ups_realpower_nominal') and any(d.ups_load is not None and d.ups_realpower_nominal is not None for d in data)
                     if has_calc_data:
                         series = format_cost_series(data, 'calculated')
@@ -408,7 +373,7 @@ def register_api_routes(app):
                         else: logger.debug("DAY 'calculated' failed")
                     else: logger.debug("DAY no ups_load/nominal data for calculation")
                 
-                # 4. Ensure empty list if all failed
+                # 3. Ensure empty list if all failed
                 if not series:
                      series = []
                      logger.warning("DAY All data formatting attempts failed, returning empty series.")
@@ -483,8 +448,6 @@ def register_api_routes(app):
                     'success': True,
                     'series': series
                 })
-            
-            tz = current_app.CACHE_TIMEZONE
             
             try:
                 # Fix timezone format for ISO parsing if needed (input is UTC string)

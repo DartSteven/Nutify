@@ -5,26 +5,11 @@
  */
 
 import { formatChartAxisTimestamp } from '../../lib/utils/chartDateTime'
+import { asNullableNumber, asNumber } from '../../lib/utils/numbers'
 
 export type Point = {
   timestamp: number
   value: number
-}
-
-export function asNumber(value: unknown, fallback = 0) {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return fallback
-  }
-  return numeric
-}
-
-export function asNullableNumber(value: unknown) {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return null
-  }
-  return numeric
 }
 
 export function asRecord(value: unknown): Record<string, unknown> {
@@ -50,17 +35,6 @@ export function parseHasHourData(payload: unknown): boolean {
   }
 
   return false
-}
-
-export function notifyRealtimeModeEnforced() {
-  const notifyFn = (window as Window & { notify?: (text: string, level: string, timeout?: number) => void }).notify
-  if (typeof notifyFn === 'function') {
-    notifyFn(
-      'Real Time mode enforced: waiting for 1 hour of data collection. You can switch to other modes from the time range menu.',
-      'warning',
-      5000,
-    )
-  }
 }
 
 export function formatVoltageTime(
@@ -112,8 +86,8 @@ export function parseHistoryPayload(payload: unknown): Record<string, Point[]> {
 }
 
 export function metricCurrent(metrics: Record<string, unknown>, history: Record<string, Point[]>, key: string) {
-  const direct = Number(metrics[key])
-  if (Number.isFinite(direct)) {
+  const direct = asNullableNumber(metrics[key])
+  if (direct !== null) {
     return direct
   }
 

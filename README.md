@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/DartSteven/Nutify/blob/main/changelog.md" target="_blank">
     <!-- NUTIFY_RELEASE_BADGE_START -->
-    <img alt="Changelog" src="https://img.shields.io/badge/changelog-0.3.0-green">
+    <img alt="Changelog" src="https://img.shields.io/badge/changelog-0.4.0-green">
     <!-- NUTIFY_RELEASE_BADGE_END -->
   </a>
   <a href="https://github.com/DartSteven/Nutify/wiki" target="_blank">
@@ -53,20 +53,36 @@ Join our <a href="https://discord.gg/ry82VdKK">Discord</a> community for support
 ## Current Version
 
 <!-- NUTIFY_CURRENT_VERSION_START -->
-- Version: `0.3.0` (Public Testing)
+- Version: `0.4.0` (Public Testing)
 <!-- NUTIFY_CURRENT_VERSION_END -->
 
 > [!WARNING]
-> This release is **not backward compatible** with previous releases.
->  
-> The database must be **recreated from scratch**.
->  
-> To avoid incompatible or dirty data, it is strongly recommended to start from a completely clean environment using a **new empty folder**.
-> Do not reuse files or data from older versions.
+> **From 0.3.0:** settings and history are kept. Back up the `Nutify` folder,
+> replace the image, and keep the same `SECRET_KEY`.
+>
+> **From versions before 0.3.0:** the database is not compatible. Start from a
+> new empty folder and do not reuse files or data from older versions.
 
 For full details, see [GitHub Releases](https://github.com/DartSteven/Nutify/releases)
 and [changelog.md](changelog.md). Each GitHub Release includes deployment files,
 checksums, Docker image metadata, and GitHub-generated source ZIP/TAR.GZ archives.
+
+## Main Features
+
+- **One or many UPS devices:** local, on remote NUT servers, or both.
+- **Live and historical data:** power, load, battery, voltage, current,
+  frequency, and temperature, limited to what the UPS reports.
+- **Energy and costs:** consumption, CO₂, comparison between periods, and prices
+  by time of day, weekday, month, or special day.
+- **Notifications:** mail, ntfy, Telegram, webhook, and the browser, with an
+  optional delay that skips short power dips.
+- **Reports:** on demand or scheduled, sent by mail.
+- **UPS control:** commands, writable variables, and outlets where supported.
+- **Three interfaces:** `Classic`, `Next`, and the compact `Console`, in light
+  and dark.
+- **Installable app:** on phones and computers, over HTTPS.
+- **Sign-in:** local accounts, OpenID Connect, or a trusted reverse proxy.
+- **Languages:** English and Simplified Chinese.
 
 ## Supported Architectures
 
@@ -148,6 +164,11 @@ docker compose up -d
 For automated deployments that require environment-managed OIDC, follow the
 [OIDC Environment Configuration guide](https://github.com/DartSteven/Nutify/wiki/OIDC-Environment-Configuration).
 
+If Pangolin, Authelia, Authentik, oauth2-proxy, Cloudflare Access, or Tailscale
+already signs users in, use
+[`docker-compose.proxy-auth.yaml`](docker-compose.proxy-auth.yaml) as described
+in the [Docker Compose Guide](https://github.com/DartSteven/Nutify/wiki/Docker-Compose-Guide).
+
 Then open:
 
 - `http://localhost:5050`
@@ -182,7 +203,7 @@ The setup wizard allows you to configure:
 - Local and remote connection parameters (`host`, `port`, `username`, `password`, `ups identifier`)
 - Per-target metadata:
   - `Target Display Name (UI label)`
-  - `Target Timezone`
+  - `Target Timezone` (the time zone of the browser is proposed)
   - `Target Currency`
   - `Polling Interval`
 - Validation flow with test actions before save (`Test Target`, `Test & Save Primary Target`)
@@ -262,7 +283,7 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE).
 <!-- NUTIFY_WHATS_NEW_START -->
 ## What's New
 
-Read the [current release notes](https://github.com/DartSteven/Nutify/wiki/Release-Notes-0.3.0).
+Read the [current release notes](https://github.com/DartSteven/Nutify/wiki/Release-Notes-0.4.0).
 <!-- NUTIFY_WHATS_NEW_END -->
 
 ## Support the Project

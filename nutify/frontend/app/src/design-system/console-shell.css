@@ -1,0 +1,384 @@
+/* Console skin: one bar with the page pills, the UPS and the clock above the page. */
+:root[data-ui-skin="console"] #root:has(> .sidebar) {
+  display: grid;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 2400px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 14px;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-ui-skin="console"] .main-content {
+  display: contents;
+}
+
+:root[data-ui-skin="console"] .main-content > :not(.header_top) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 0 !important;
+  margin: 14px 0 0;
+  padding: 18px 16px !important;
+  border: 1px solid var(--nx-line);
+  border-radius: 12px;
+  background: var(--nx-surface-solid) !important;
+  grid-column: 1 / -1;
+}
+
+:root[data-ui-skin="console"] .sidebar,
+:root[data-ui-skin="console"] .header_top {
+  position: static;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  height: auto !important;
+  border: 1px solid var(--nx-line) !important;
+  background: var(--nx-surface-solid) !important;
+}
+
+:root[data-ui-skin="console"] .sidebar {
+  display: flex;
+  padding: 10px 14px 6px;
+  align-items: center;
+  flex-direction: row;
+  gap: 8px;
+  border-bottom: 0 !important;
+  border-radius: 12px 12px 0 0;
+}
+
+:root[data-ui-skin="console"] .header_top {
+  z-index: 90;
+  padding: 0 14px 10px;
+  border-top: 0 !important;
+  border-radius: 0 0 12px 12px;
+}
+
+:root[data-ui-skin="console"] .sidebar-logo {
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding-right: 8px;
+  color: var(--nx-ink);
+}
+
+:root[data-ui-skin="console"] .sidebar-mark {
+  display: block;
+  font-size: 0;
+}
+
+:root[data-ui-skin="console"] .sidebar-mark::before {
+  content: "Nutify";
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+:root[data-ui-skin="console"] .sidebar-nav {
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  flex-flow: row wrap;
+  gap: 6px;
+}
+
+:root[data-ui-skin="console"] .nav-item {
+  display: inline-flex;
+  width: auto;
+  height: auto;
+  min-height: 34px;
+  padding: 0 11px;
+  align-items: center;
+  color: var(--nx-ink) !important;
+  font-size: 14px;
+  font-weight: 650;
+  border: 1px solid var(--cs-pill-line);
+  border-radius: 9px;
+  background: var(--cs-pill);
+  box-shadow: none;
+  transform: none !important;
+}
+
+:root[data-ui-skin="console"] .nav-item:hover {
+  border-color: var(--nx-cyan);
+  background: var(--cs-pill);
+}
+
+:root[data-ui-skin="console"] .nav-item.active {
+  color: #ffffff !important;
+  border-color: var(--cs-pill-active-line);
+  background: var(--cs-pill-active);
+}
+
+:root[data-ui-skin="console"] .nav-item::before,
+:root[data-ui-skin="console"] .nav-item i {
+  display: none;
+}
+
+:root[data-ui-skin="console"] .nav-item .nav-label {
+  position: static;
+  display: inline;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  opacity: 1;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  visibility: visible;
+}
+
+:root[data-ui-skin="console"] .header_top-status_container {
+  height: auto;
+  padding: 0;
+}
+
+:root[data-ui-skin="console"] .header_top-status_bar {
+  min-height: 36px;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:root[data-ui-skin="console"] .header_top-status_info {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  overflow: visible;
+}
+
+:root[data-ui-skin="console"] .header_top-status_info > * {
+  min-width: 0;
+  margin: 0;
+  flex: none;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  border: 0;
+}
+
+:root[data-ui-skin="console"] .header_top-status_info i {
+  color: var(--nx-muted);
+}
+
+:root[data-ui-skin="console"] :is(a.has-alert, a.has-offline) i {
+  color: var(--cs-red);
+}
+
+:root[data-ui-skin="console"] a.has-warning i {
+  color: var(--cs-amber);
+}
+
+:root[data-ui-skin="console"] .header_top-model {
+  display: flex;
+  min-height: 34px;
+  padding: 0 12px;
+  align-items: center;
+  gap: 8px;
+  color: var(--nx-ink);
+  font-size: 13px;
+  font-weight: 650;
+  border: 1px solid var(--cs-pill-line);
+  border-radius: 9px;
+  background: var(--nx-surface-raised);
+}
+
+:root[data-ui-skin="console"] .header_top-model:not(.is-interactive) {
+  padding: 0;
+  cursor: default;
+  border: 0;
+  background: none;
+}
+
+:root[data-ui-skin="console"] .header_top-serial {
+  display: none;
+}
+
+:root[data-ui-skin="console"] .header_target_selector_menu {
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: var(--nx-surface-raised);
+  box-shadow: var(--nx-shadow-raised);
+}
+
+:root[data-ui-skin="console"] .header_top-clock {
+  margin-left: auto;
+  color: var(--nx-muted);
+  font-family: inherit;
+}
+
+:root[data-ui-skin="console"] .header_top-time {
+  color: var(--nx-ink);
+  font-size: 17px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui-skin="console"] .header_top-system_stats {
+  color: var(--nx-muted);
+}
+
+:root[data-ui-skin="console"] .header_top-icons {
+  gap: 4px;
+}
+
+:root[data-ui-skin="console"] .theme-toggle,
+:root[data-ui-skin="console"] .header_top-notify a,
+:root[data-ui-skin="console"] .header_top-settings a,
+:root[data-ui-skin="console"] .header_top-logout_btn {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: var(--nx-muted);
+  border: 1px solid var(--cs-pill-line);
+  border-radius: 8px;
+  background: var(--cs-pill);
+}
+
+:root[data-ui-skin="console"] .theme-toggle:hover,
+:root[data-ui-skin="console"] .header_top-settings a:hover,
+:root[data-ui-skin="console"] .header_top-settings a.active,
+:root[data-ui-skin="console"] .header_top-logout_btn:hover {
+  border-color: var(--nx-cyan);
+}
+
+:root[data-ui-skin="console"] .page_header,
+:root[data-ui-skin="console"] .events_header {
+  display: flex;
+  min-height: 0;
+  margin: 0 0 14px;
+  padding: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 18px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+:root[data-ui-skin="console"] .events_header::before,
+:root[data-ui-skin="console"] .events_header::after {
+  display: none;
+}
+
+:root[data-ui-skin="console"] .page_title h1,
+:root[data-ui-skin="console"] .events_title {
+  margin: 0;
+  color: var(--nx-ink) !important;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+:root[data-ui-skin="console"] .page_subtitle {
+  margin: 4px 0 0;
+  color: var(--nx-muted) !important;
+  font-size: 13px;
+}
+
+:root[data-ui-skin="console"] .page_header--next-only {
+  display: none;
+}
+
+/* One row when the pills and the status fit beside each other */
+@media (min-width: 1440px) {
+  :root[data-ui-skin="console"] #root:has(> .sidebar) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  :root[data-ui-skin="console"] .sidebar {
+    padding: 10px 6px 10px 14px;
+    border-right: 0 !important;
+    border-bottom: 1px solid var(--nx-line) !important;
+    border-radius: 12px 0 0 12px;
+  }
+
+  :root[data-ui-skin="console"] .header_top {
+    padding: 10px 14px 10px 0;
+    border-top: 1px solid var(--nx-line) !important;
+    border-left: 0 !important;
+    border-radius: 0 12px 12px 0;
+  }
+
+  :root[data-ui-skin="console"] .header_top-status_info {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
+
+  :root[data-ui-skin="console"] .header_top-clock {
+    margin-left: 0;
+  }
+}
+
+/* Values that the pages already show give way first */
+@media (min-width: 1440px) and (max-width: 1719px) {
+  :root[data-ui-skin="console"] .header_top-status_info > :is(.header_top-battery, .header_top-load, .header_top-power, .header_top-system_stats),
+  :root[data-ui-skin="console"] .header_top-date {
+    display: none;
+  }
+}
+
+/* The bar does not scroll sideways here, so its menu can open below the UPS name */
+@media (max-width: 1024px) {
+  :root[data-ui-skin="console"] .header_top-status_bar {
+    transform: none;
+  }
+
+  :root[data-ui-skin="console"] .header_target_selector_menu {
+    position: absolute;
+  }
+}
+
+@media (max-width: 700px) {
+  :root[data-ui-skin="console"] #root:has(> .sidebar) {
+    padding: 8px;
+  }
+
+  :root[data-ui-skin="console"] .sidebar {
+    padding: 8px 10px 6px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  :root[data-ui-skin="console"] .sidebar-nav {
+    width: 100%;
+    padding-bottom: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+
+  :root[data-ui-skin="console"] .nav-item {
+    flex: none;
+  }
+
+  :root[data-ui-skin="console"] .header_top {
+    padding: 0 10px 8px;
+  }
+
+  :root[data-ui-skin="console"] .header_top-status_info > :is(h3, .header_top-load, .header_top-system_stats),
+  :root[data-ui-skin="console"] .header_top-date {
+    display: none;
+  }
+
+  :root[data-ui-skin="console"] .main-content > :not(.header_top) {
+    margin-top: 8px;
+    padding: 14px 10px !important;
+  }
+
+  :root[data-ui-skin="console"] .page_title h1 {
+    font-size: 24px;
+  }
+}

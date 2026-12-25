@@ -110,10 +110,6 @@ export type MultiNutTargetPayload = {
 }
 
 const mutableResultSchema = z.object({ success: z.boolean() }).passthrough()
-const targetDetailsSchema = z.object({
-  success: z.boolean(),
-  data: z.record(z.string(), z.unknown()),
-})
 
 export async function getMultiNutState() {
   const payload = await requestJson('/api/multi-nut/state', stateSchema)
@@ -183,11 +179,6 @@ export async function deleteTarget(targetId: number) {
   return requestJson(`/api/multi-nut/targets/${targetId}`, mutableResultSchema, {
     method: 'DELETE',
   })
-}
-
-export async function getTargetDetails(targetId: number) {
-  const payload = await requestJson(`/api/multi-nut/targets/${targetId}`, targetDetailsSchema)
-  return payload.data
 }
 
 export async function getOverview(hours = 24) {

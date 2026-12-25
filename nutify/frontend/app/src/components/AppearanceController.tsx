@@ -62,7 +62,7 @@ export function AppearanceController() {
 
           <fieldset className="appearance-group">
             <legend>Interface</legend>
-            <div className="appearance-options">
+            <div className="appearance-options appearance-skins">
               <button className={appearance.skin === 'classic' ? 'active' : ''} type="button" onClick={() => updateSkin('classic')}>
                 <strong>Classic</strong>
                 <small>Stable UI</small>
@@ -70,6 +70,10 @@ export function AppearanceController() {
               <button className={appearance.skin === 'next' ? 'active' : ''} type="button" onClick={() => updateSkin('next')}>
                 <strong>Next</strong>
                 <small>New design</small>
+              </button>
+              <button className={appearance.skin === 'console' ? 'active' : ''} type="button" onClick={() => updateSkin('console')}>
+                <strong>Console</strong>
+                <small>Compact, with charts</small>
               </button>
             </div>
           </fieldset>

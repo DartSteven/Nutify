@@ -27,7 +27,7 @@ function startOfRollingYear(today: Date): Date {
 
 export function resolveRollingPeriod(
   preset: RollingPeriodPreset,
-  referenceDate = new Date(),
+  referenceDate: Date,
 ): { from: string; to: string } {
   const today = new Date(
     referenceDate.getFullYear(),

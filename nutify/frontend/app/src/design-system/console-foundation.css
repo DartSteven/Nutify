@@ -1,0 +1,135 @@
+/* Console skin: palette and page surface. Shared components read the --nx tokens. */
+:root[data-ui-skin="console"] {
+  --nx-font-display: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --nx-font-body: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  --nx-canvas: #eef2f6;
+  --nx-canvas-deep: #e6ebf0;
+  --nx-surface: #ffffff;
+  --nx-surface-solid: #f8fafc;
+  --nx-surface-raised: #ffffff;
+  --nx-panel: #f4f7fa;
+  --nx-ink: #16222e;
+  --nx-muted: #56687a;
+  --nx-faint: #66788a;
+  --nx-line: #dce1e7;
+  --nx-line-strong: #b9c5d1;
+  --nx-teal: #1f6fc0;
+  --nx-teal-bright: #1a62ab;
+  --nx-blue: #1f6fc0;
+  --nx-cyan: #2f86de;
+  --nx-success: #16794a;
+  --nx-warning: #946200;
+  --nx-danger: #c03744;
+  --nx-hero-ink: var(--nx-ink);
+  --nx-hero-muted: var(--nx-muted);
+  --nx-hero-kicker: var(--nx-muted);
+  --nx-hero-line: transparent;
+  --nx-hero-ring: transparent;
+  --nx-hero-ring-soft: transparent;
+  --nx-hero-pill-bg: var(--nx-panel);
+  --nx-hero-bg: transparent;
+  --nx-shadow: none;
+  --nx-shadow-raised: 0 12px 32px rgba(22, 34, 46, 0.16);
+  --nx-radius-sm: 6px;
+  --nx-radius-md: 10px;
+  --nx-radius-lg: 10px;
+  --nx-control-height: 38px;
+
+  --cs-page: linear-gradient(#eef2f6, #e6ebf0);
+  --cs-tile: #f8fbff;
+  --cs-track: #dfe6ee;
+  --cs-pill: #ffffff;
+  --cs-pill-line: #c8d1da;
+  --cs-pill-active: #1f5f9f;
+  --cs-pill-active-line: #1f5f9f;
+  --cs-blue: #1f78cf;
+  --cs-green: #1b8a55;
+  --cs-amber: #b97a00;
+  --cs-red: #cf3f4d;
+  --cs-violet: #7452d6;
+  --cs-teal: #0f8f80;
+  --cs-sky: #1684b8;
+  --cs-quiet: #8cc7a8;
+
+  --bg-primary: var(--nx-canvas);
+  --bg-secondary: var(--nx-surface-solid);
+  --bg-tertiary: var(--nx-panel);
+  --bg-card: var(--nx-surface);
+  --card-bg: var(--nx-surface);
+  --text-primary: var(--nx-ink);
+  --text-secondary: var(--nx-muted);
+  --border-color: var(--nx-line);
+  --primary-color: var(--nx-teal);
+  --accent-color: var(--nx-teal-bright);
+  --hover-bg: rgba(31, 111, 192, 0.07);
+  --card-shadow: none;
+  --shadow-md: var(--nx-shadow-raised);
+  color-scheme: light;
+}
+
+:root[data-ui-skin="console"][data-theme="dark"] {
+  --nx-canvas: #121a24;
+  --nx-canvas-deep: #0e141c;
+  --nx-surface: #1a2531;
+  --nx-surface-solid: #141c24;
+  --nx-surface-raised: #1d2a39;
+  --nx-panel: #1f2e3d;
+  --nx-ink: #edf4fa;
+  --nx-muted: #9fb0c1;
+  --nx-faint: #8fa2b4;
+  --nx-line: #344655;
+  --nx-line-strong: #5b7085;
+  --nx-teal: #4aa3ff;
+  --nx-teal-bright: #7dd3fc;
+  --nx-blue: #4aa3ff;
+  --nx-cyan: #7dd3fc;
+  --nx-success: #3fb97f;
+  --nx-warning: #f0c17f;
+  --nx-danger: #ee858d;
+  --nx-shadow-raised: 0 16px 40px rgba(0, 0, 0, 0.4);
+
+  --cs-page: radial-gradient(circle at 10% 8%, #1b2733 0%, #121a24 52%, #0e141c 100%);
+  --cs-tile: #1f2e3d;
+  --cs-track: #24364a;
+  --cs-pill: #1d2834;
+  --cs-pill-line: #3b4d61;
+  --cs-pill-active: #1f5f9f;
+  --cs-pill-active-line: #2f86de;
+  --cs-blue: #4aa3ff;
+  --cs-green: #3fb97f;
+  --cs-amber: #f0c17f;
+  --cs-red: #ee858d;
+  --cs-violet: #a78bfa;
+  --cs-teal: #2dd4bf;
+  --cs-sky: #7dd3fc;
+  --cs-quiet: #2b7a57;
+  --hover-bg: rgba(74, 163, 255, 0.09);
+  color-scheme: dark;
+}
+
+html[data-ui-skin="console"] {
+  background: var(--nx-canvas-deep);
+}
+
+:root[data-ui-skin="console"] body {
+  color: var(--nx-ink);
+  font-family: var(--nx-font-body);
+  background: var(--cs-page) fixed;
+}
+
+:root[data-ui-skin="console"] button,
+:root[data-ui-skin="console"] input,
+:root[data-ui-skin="console"] select,
+:root[data-ui-skin="console"] textarea {
+  font: inherit;
+}
+
+:root[data-ui-skin="console"] :focus-visible {
+  outline: 2px solid var(--nx-cyan);
+  outline-offset: 2px;
+}
+
+:root[data-ui-skin="console"] * {
+  scrollbar-color: var(--nx-line-strong) transparent;
+  scrollbar-width: thin;
+}

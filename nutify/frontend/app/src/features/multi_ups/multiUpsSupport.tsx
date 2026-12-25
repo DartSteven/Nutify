@@ -31,14 +31,6 @@ export type RuntimeRow = OverviewRow & {
 
 export const ALL_LOCATIONS = 'ALL'
 
-export function asNumber(value: unknown): number | null {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric)) {
-    return null
-  }
-  return numeric
-}
-
 export function asText(value: unknown): string {
   if (value === null || value === undefined) {
     return '-'

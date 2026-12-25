@@ -4,7 +4,7 @@ NUT Configuration API endpoints.
 This module provides API routes for NUT configuration management.
 """
 
-from flask import Blueprint, jsonify, current_app
+from flask import Blueprint, jsonify
 from core.auth import is_admin, is_auth_disabled, is_authenticated, is_login_configured
 from core.logger import system_logger as logger
 from core.settings import UPSD_BIN, UPSDRVCTL_BIN, NUT_STOP_SERVER_CMD, NUT_STOP_DRIVER_CMD

@@ -42,7 +42,6 @@ const apiCatalogEnvelopeSchema = z.object({
 })
 
 export type ApiCatalogRoute = z.infer<typeof apiRouteSchema>
-export type ApiCatalogGroup = z.infer<typeof apiGroupSchema>
 export type ApiCatalog = z.infer<typeof apiCatalogEnvelopeSchema>['data']
 
 export async function getApiCatalog(): Promise<ApiCatalog> {

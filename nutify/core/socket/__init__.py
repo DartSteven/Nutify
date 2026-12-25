@@ -10,7 +10,7 @@ from .socket_events import (
     notify_variable_update,
     emit_updated_history
 )
-from .socket_manager import socketio, init_socketio
+from .socket_manager import socketio
 
 __all__ = [
     'emit_command_stats',
@@ -19,5 +19,4 @@ __all__ = [
     'notify_variable_update',
     'emit_updated_history',
     'socketio',
-    'init_socketio'
 ] 

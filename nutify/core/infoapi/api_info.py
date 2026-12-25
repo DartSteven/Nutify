@@ -3,11 +3,8 @@ API endpoints for data and table information.
 This module provides API endpoints related to UPS data retrieval and table data visualization.
 """
 from flask import jsonify, request, current_app
-import json
 from datetime import datetime
-from core.db.ups import (
-    db, get_ups_model, get_ups_data, create_static_model, get_supported_value
-)
+from core.db.ups import get_ups_model, get_ups_data, create_static_model
 from core.settings import get_ups_realpower_nominal
 from core.logger import web_logger as logger
 
@@ -80,7 +77,6 @@ def register_api_routes(app):
         try:
             rows = request.args.get('rows', 'all')
             UPSDynamicData = get_ups_model()
-            tz = current_app.CACHE_TIMEZONE
             
             query = UPSDynamicData.query.order_by(UPSDynamicData.timestamp_utc.desc())
             

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from functools import wraps
 from typing import Any, Callable
 
 from flask import flash, jsonify, redirect, request, url_for

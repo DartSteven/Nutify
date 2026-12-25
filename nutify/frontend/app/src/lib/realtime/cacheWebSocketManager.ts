@@ -7,6 +7,8 @@
 import { useEffect, useRef } from 'react'
 import { io, type Socket } from 'socket.io-client'
 
+import { recordSample } from './recentSamples'
+
 type CachePayload = Record<string, unknown>
 
 type WebSocketStateEvent = {
@@ -230,7 +232,6 @@ export function useCacheWebSocketManager({
       reconnectAttempts = 0
       clearReconnectInterval()
       clearSnapshotFallback()
-      socket.emit('request_cache_data')
       if (hasActiveTargetOverride()) {
         void fetchActiveTargetSnapshotOnce()
       }
@@ -268,6 +269,7 @@ export function useCacheWebSocketManager({
           return
         }
         const normalized = normalizePayload(payload)
+        recordSample(resolvedActiveTargetId, normalized)
         onUpdateRef.current(normalized)
         dispatchMessageEvent(normalized)
         return
@@ -283,6 +285,9 @@ export function useCacheWebSocketManager({
       }
 
       const normalized = normalizePayload(payload)
+      if (!acceptTargetedUpdates) {
+        recordSample(null, normalized)
+      }
       onUpdateRef.current(normalized)
       dispatchMessageEvent(normalized)
     }

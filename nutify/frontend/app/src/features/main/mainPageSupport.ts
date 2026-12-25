@@ -4,12 +4,8 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
-import type { TimeseriesPoint } from '../../lib/api/ups'
-
-export type MainSeries = {
-  realPower: TimeseriesPoint[]
-  systemLoad: TimeseriesPoint[]
-}
+import { STATUS_EVENT_ICONS, STATUS_EVENT_LABELS, STATUS_EVENT_SEVERITY } from '../../lib/upsStatusEvents'
+import { asNullableNumber } from '../../lib/utils/numbers'
 
 export type MainEvent = {
   event_type: string
@@ -42,12 +38,6 @@ export type NotificationRow = {
   channel: 'email' | 'ntfy' | 'telegram' | 'webhook'
 }
 
-export const BUFFER_SIZE = 15
-export const MAX_POINTS = 100
-export const CHART_WINDOW_MS = 60_000
-export const FALLBACK_LOAD = 25
-export const SYNTHETIC_POINT_COUNT = 60
-
 const EVENT_LABELS: Record<string, string> = {
   ONBATT: 'On Battery',
   ONLINE: 'Online',
@@ -58,6 +48,7 @@ const EVENT_LABELS: Record<string, string> = {
   REPLBATT: 'Replace Battery',
   NOCOMM: 'No Communication',
   NOPARENT: 'No Parent',
+  ...STATUS_EVENT_LABELS,
 }
 
 const EVENT_ICONS: Record<string, string> = {
@@ -66,9 +57,10 @@ const EVENT_ICONS: Record<string, string> = {
   LOWBATT: 'fas fa-battery-empty',
   COMMOK: 'fas fa-check-circle',
   COMMBAD: 'fas fa-times-circle',
-  NOCOMM: 'fas fa-wifi-slash',
+  NOCOMM: 'fas fa-plug-circle-xmark',
   SHUTDOWN: 'fas fa-power-off',
   REPLBATT: 'fas fa-exclamation-triangle',
+  ...STATUS_EVENT_ICONS,
 }
 
 const ALERT_SEVERITY: Record<string, string> = {
@@ -79,6 +71,7 @@ const ALERT_SEVERITY: Record<string, string> = {
   SHUTDOWN: 'critical',
   REPLBATT: 'warning',
   NOPARENT: 'warning',
+  ...STATUS_EVENT_SEVERITY,
 }
 
 export function asRecord(value: unknown): Record<string, unknown> {
@@ -88,67 +81,8 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-export function toNumber(value: unknown): number | null {
-  const numeric = Number(value)
-  return Number.isFinite(numeric) ? numeric : null
-}
-
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value))
-}
-
-export function appendPoint(points: TimeseriesPoint[], point: TimeseriesPoint): TimeseriesPoint[] {
-  const next = [...points, point].sort((a, b) => a.timestamp - b.timestamp)
-  if (next.length <= MAX_POINTS) {
-    return next
-  }
-  return next.slice(next.length - MAX_POINTS)
-}
-
-export function getLastKnownPowerValue(): number {
-  const cached = window.localStorage.getItem('lastPowerValue')
-  const parsed = toNumber(cached)
-  return parsed !== null ? parsed : 100
-}
-
-export function generateSyntheticSeries(now: number, basePower: number, baseLoad: number): MainSeries {
-  const realPower: TimeseriesPoint[] = []
-  const systemLoad: TimeseriesPoint[] = []
-  const points = SYNTHETIC_POINT_COUNT
-  const stepMs = Math.floor(CHART_WINDOW_MS / Math.max(points, 1))
-  const safePowerBase = Math.max(basePower, 1)
-  const safeLoadBase = clamp(baseLoad, 0, 100)
-
-  for (let index = points; index > 0; index -= 1) {
-    const timestamp = now - index * stepMs
-    const powerWave = Math.sin(index / 8) * (safePowerBase * 0.04)
-    const powerDrift = Math.cos(index / 5) * (safePowerBase * 0.03)
-    const loadWave = Math.sin(index / 9) * 1.5
-    const loadDrift = Math.cos(index / 7) * 1.2
-
-    const powerValue = Math.max(1, safePowerBase + powerWave + powerDrift)
-    const loadValue = clamp(safeLoadBase + loadWave + loadDrift, 0, 100)
-
-    realPower.push({ timestamp, value: Number(powerValue.toFixed(4)) })
-    systemLoad.push({ timestamp, value: Number(loadValue.toFixed(4)) })
-  }
-
-  return { realPower, systemLoad }
-}
-
-export function calculateSmoothedValue(buffer: TimeseriesPoint[]): number {
-  if (!buffer.length) {
-    return 0
-  }
-
-  const weights = buffer.map((_, index) => Math.pow(1.2, index))
-  const weightSum = weights.reduce((sum, current) => sum + current, 0)
-  const weightedTotal = buffer.reduce((sum, point, index) => sum + point.value * weights[index], 0)
-  return weightedTotal / weightSum
-}
-
 export function formatMetricValue(type: 'battery' | 'runtime' | 'power' | 'load', value: unknown): string {
-  const numeric = toNumber(value)
+  const numeric = asNullableNumber(value)
   if (numeric === null) {
     return '--'
   }
@@ -191,19 +125,6 @@ export function getAlertIcon(severity: string): string {
     return 'fas fa-exclamation-triangle'
   }
   return 'fas fa-info-circle'
-}
-
-export function getChannelIcon(channel: 'email' | 'ntfy' | 'telegram' | 'webhook'): string {
-  if (channel === 'email') {
-    return 'fas fa-paper-plane'
-  }
-  if (channel === 'ntfy') {
-    return 'fas fa-bell'
-  }
-  if (channel === 'telegram') {
-    return 'fab fa-telegram-plane'
-  }
-  return 'fas fa-code'
 }
 
 export function formatScheduleDays(days: number[]): string {

@@ -6,17 +6,11 @@ Implements core runtime logic and helpers used by this feature.
 import schedule
 import threading
 import time
-from datetime import datetime, timedelta, date
-from core.logger import get_logger
-from flask import request, jsonify, current_app, has_app_context
+from datetime import datetime
+from flask import current_app, has_app_context
 import logging
-import sqlite3
-from sqlalchemy import func
-from typing import List, Optional
-from core.db.ups import db, ReportSchedule
-from core.mail import get_current_email_settings, get_mail_config_model
+from core.db.ups import db
 import pytz
-from core.multi_nut.target_scope import resolve_settings_target_id
 from .periods import (
     calculate_report_period as calculate_schedule_report_period,
     resolve_schedule_timezone,
@@ -30,12 +24,6 @@ scheduler_logger = logging.getLogger('scheduler')
 ReportSchedule = None
 
 # Helper function to safely get the MailConfig model
-def get_mail_config():
-    """Safely get the MailConfig model"""
-    MailConfig = get_mail_config_model()
-    if MailConfig is None:
-        scheduler_logger.error("❌ MailConfig model not available")
-    return MailConfig
 
 def register_report_schedule_model(model_class):
     """Register the ReportSchedule model class"""
@@ -190,8 +178,6 @@ class Scheduler:
                                 period_type=current_schedule.period_type,
                                 id_email=current_schedule.mail_config_id,  # Pass the mail_config_id
                                 target_id=schedule_target_id,
-                                scheduled=True,
-                                schedule_id=current_schedule.id
                             )
                         else:
                             scheduler_logger.warning(f"⚠️ Schedule {job_id} is disabled or deleted, skipping execution")
@@ -374,311 +360,9 @@ class Scheduler:
             scheduler_logger.error(f"Error getting jobs: {str(e)}")
             return []
 
-    def schedule_report(self, cron_expression, report_types, email, period_type='daily'):
-        """
-        Schedule a report to be generated and sent
-        Args:
-            cron_expression: Cron expression for scheduling
-            report_types: List of report types
-            email: Email address to send report to
-            period_type: Period type (daily, weekly, monthly)
-        """
-        try:
-            # Extract time if it's in HH:MM format
-            if ":" in cron_expression and len(cron_expression.split()) == 1:
-                # Simple time format, not full cron
-                time_str = cron_expression
-                days = "*"  # Every day
-            else:
-                # It's a cron expression, parse it
-                cron_parts = cron_expression.split()
-                if len(cron_parts) == 5:
-                    minute, hour, day, month, day_of_week = cron_parts
-                    time_str = f"{hour.zfill(2)}:{minute.zfill(2)}"
-                    days = day_of_week
-                else:
-                    scheduler_logger.error(f"Invalid cron expression: {cron_expression}")
-                    return False
-            
-            # Schedule the job
-            job = schedule.every().day.at(time_str).do(
-                self._wrapped_generate_report,
-                report_types=report_types,
-                email=email,
-                period_type=period_type
-            )
-            
-            # Store the job in the database
-            self._save_schedule(time_str, days, report_types, email, period_type)
-            
-            # Add the job to the scheduler
-            self.jobs.append(job)
-            
-            scheduler_logger.info(f"Scheduled report: {cron_expression}, types: {report_types}")
-            return True
-        except Exception as e:
-            scheduler_logger.error(f"Error scheduling report: {str(e)}")
-            return False
-
-    def _execute_scheduled_report(self, schedule_id):
-        """Execute a scheduled report"""
-        try:
-            with self.app.app_context():
-                schedule_item = ReportSchedule.query.get(schedule_id)
-                if not schedule_item or not schedule_item.enabled:
-                    return
-
-                # For 'range', use from_date and to_date from the schedule
-                if schedule_item.period_type == 'range':
-                    if not hasattr(schedule_item, 'from_date') or not hasattr(schedule_item, 'to_date'):
-                        scheduler_logger.error(f"Schedule {schedule_id} has period_type 'range' but is missing from_date or to_date")
-                        return
-                    
-                    if not schedule_item.from_date or not schedule_item.to_date:
-                        scheduler_logger.error(f"Schedule {schedule_id} has period_type 'range' but from_date or to_date is None")
-                        return
-                    
-                    # The dates are already in datetime format with timezone
-                    from_date = schedule_item.from_date
-                    to_date = schedule_item.to_date
-                    
-                    # Ensure dates have timezone
-                    schedule_target_id = getattr(schedule_item, 'target_id', None)
-                    tz = resolve_schedule_timezone(
-                        target_id=schedule_target_id,
-                        fallback_tz=current_app.CACHE_TIMEZONE,
-                    )
-                    if from_date.tzinfo is None:
-                        from_date = tz.localize(from_date)
-                    if to_date.tzinfo is None:
-                        to_date = tz.localize(to_date)
-                    
-                    scheduler_logger.info(f"Range schedule: from {from_date} to {to_date}")
-                else:
-                    # For other types, use the existing function
-                    schedule_target_id = getattr(schedule_item, 'target_id', None)
-                    from_date, to_date = calculate_report_period(
-                        schedule_item.period_type,
-                        target_id=schedule_target_id,
-                    )
-                    
-                    # Ensure dates have timezone
-                    tz = resolve_schedule_timezone(
-                        target_id=schedule_target_id,
-                        fallback_tz=current_app.CACHE_TIMEZONE,
-                    )
-                    if from_date and from_date.tzinfo is None:
-                        from_date = tz.localize(from_date)
-                    if to_date and to_date.tzinfo is None:
-                        to_date = tz.localize(to_date)
-
-                scheduler_logger.info(f"📧 Sending scheduled report from {from_date} to {to_date}")
-                scheduler_logger.info(f"Period type: {schedule_item.period_type}")
-                
-                # Verify mail_config_id exists
-                if not schedule_item.mail_config_id:
-                    scheduler_logger.error(f"❌ Schedule {schedule_id} has no mail_config_id, cannot send report")
-                    return
-                    
-                scheduler_logger.info(f"Using mail_config_id: {schedule_item.mail_config_id}")
-
-                success = self.report_manager.generate_and_send_report(
-                    report_types=schedule_item.reports.split(','),
-                    email=None,  # We're using mail_config_id instead
-                    from_date=from_date,
-                    to_date=to_date,
-                    period_type=schedule_item.period_type,
-                    id_email=schedule_item.mail_config_id,  # Pass the mail_config_id
-                    target_id=getattr(schedule_item, 'target_id', None),
-                    scheduled=True,
-                    schedule_id=schedule_id
-                )
-
-                if success:
-                    scheduler_logger.info(f"Report sent successfully for schedule {schedule_id}")
-                else:
-                    scheduler_logger.error(f"Failed to send report for schedule {schedule_id}")
-
-        except Exception as e:
-            scheduler_logger.error(f"Error executing schedule {schedule_id}: {str(e)}")
-
     def is_initialized(self):
         """Check if the scheduler has been successfully initialized"""
         return self._initialized
 
-    def find_lowest_available_id(self):
-        """Find the lowest available ID for a new schedule"""
-        if ReportSchedule is None:
-            scheduler_logger.error("❌ Cannot find lowest ID: ReportSchedule model is not available")
-            return None
-            
-        try:
-            with self.app.app_context():
-                # Get all existing IDs
-                existing_ids = db.session.query(ReportSchedule.id).all()
-                existing_ids = [item[0] for item in existing_ids]
-                
-                # If no schedules exist, start from ID 1
-                if not existing_ids:
-                    return 1
-                
-                # Find the lowest available ID
-                for i in range(1, max(existing_ids) + 2):
-                    if i not in existing_ids:
-                        scheduler_logger.info(f"✅ Found lowest available ID: {i}")
-                        return i
-                        
-                # Fallback to max + 1 (should never reach here)
-                return max(existing_ids) + 1
-        except Exception as e:
-            scheduler_logger.error(f"❌ Error finding lowest available ID: {str(e)}")
-            return None
-
-    def add_schedule(self, schedule_data):
-        """Add a new report schedule"""
-        if ReportSchedule is None:
-            scheduler_logger.error("❌ Cannot add schedule: ReportSchedule model is not available")
-            return None
-            
-        try:
-            with self.app.app_context():
-                # Remove circular import
-                # from core.scheduler.routes_scheduler import _all_schedules_deleted
-                
-                # Create new schedule (the routes_scheduler.py code now handles setting IDs)
-                schedule_payload = dict(schedule_data or {})
-                if hasattr(ReportSchedule, 'target_id'):
-                    scoped_target_id = resolve_settings_target_id(schedule_payload.get('target_id'))
-                    schedule_payload['target_id'] = scoped_target_id
-                schedule = ReportSchedule(**schedule_payload)
-                db.session.add(schedule)
-                db.session.commit()
-                
-                # Add job if schedule is enabled
-                if schedule.enabled:
-                    self._add_job_from_schedule(schedule)
-                
-                scheduler_logger.info(f"✅ Added new schedule with ID: {schedule.id}")
-                return schedule
-        except Exception as e:
-            scheduler_logger.error(f"❌ Error adding schedule: {str(e)}")
-            return None
-
-    def update_schedule(self, schedule_id, schedule_data):
-        """Update an existing report schedule"""
-        if ReportSchedule is None:
-            scheduler_logger.error("❌ Cannot update schedule: ReportSchedule model is not available")
-            return None
-            
-        try:
-            with self.app.app_context():
-                # Get schedule
-                schedule = ReportSchedule.query.get(schedule_id)
-                if not schedule:
-                    scheduler_logger.error(f"❌ Schedule with ID {schedule_id} not found")
-                    return None
-                
-                # Remove existing job if it exists
-                job_id = f"report_{schedule_id}"
-                self._remove_job(job_id)
-                
-                # Update schedule fields
-                for key, value in schedule_data.items():
-                    setattr(schedule, key, value)
-                
-                db.session.commit()
-                
-                # Add job if schedule is enabled
-                if schedule.enabled:
-                    self._add_job_from_schedule(schedule)
-                
-                scheduler_logger.info(f"✅ Updated schedule: {schedule.name}")
-                return schedule
-        except Exception as e:
-            scheduler_logger.error(f"❌ Error updating schedule: {str(e)}")
-            return None
-
-    def delete_schedule(self, schedule_id):
-        """Delete a report schedule"""
-        if ReportSchedule is None:
-            scheduler_logger.error("❌ Cannot delete schedule: ReportSchedule model is not available")
-            return False
-            
-        try:
-            with self.app.app_context():
-                # Get schedule
-                schedule = ReportSchedule.query.get(schedule_id)
-                if not schedule:
-                    scheduler_logger.error(f"❌ Schedule with ID {schedule_id} not found")
-                    return False
-                
-                # Remove job if it exists
-                job_id = f"report_{schedule_id}"
-                self._remove_job(job_id)
-                
-                # Delete schedule
-                db.session.delete(schedule)
-                db.session.commit()
-                
-                scheduler_logger.info(f"✅ Deleted schedule: {schedule.name}")
-                return True
-        except Exception as e:
-            scheduler_logger.error(f"❌ Error deleting schedule: {str(e)}")
-            return False
-
-    def get_schedule(self, schedule_id):
-        """Get a report schedule by ID"""
-        if ReportSchedule is None:
-            scheduler_logger.error("❌ Cannot get schedule: ReportSchedule model is not available")
-            return None
-            
-        try:
-            with self.app.app_context():
-                schedule = ReportSchedule.query.get(schedule_id)
-                if not schedule:
-                    scheduler_logger.warning(f"Schedule with ID {schedule_id} not found")
-                return schedule
-        except Exception as e:
-            scheduler_logger.error(f"❌ Error getting schedule: {str(e)}")
-            return None
-
-    def get_all_schedules(self):
-        """Get all report schedules"""
-        if ReportSchedule is None:
-            scheduler_logger.error("❌ Cannot get schedules: ReportSchedule model is not available")
-            return []
-            
-        try:
-            with self.app.app_context():
-                return ReportSchedule.query.all()
-        except Exception as e:
-            scheduler_logger.error(f"❌ Error getting all schedules: {str(e)}")
-            return []
-
-    def reload_schedules(self):
-        """Reload all schedules from database"""
-        if ReportSchedule is None:
-            scheduler_logger.error("❌ Cannot reload schedules: ReportSchedule model is not available")
-            return False
-            
-        try:
-            with self.app.app_context():
-                # Clear all jobs
-                schedule.clear()
-                
-                # Load active schedules
-                schedules = ReportSchedule.query.filter_by(enabled=True).all()
-                scheduler_logger.info(f"Found {len(schedules)} enabled schedules")
-                
-                # Add jobs
-                for sched_item in schedules:
-                    self._add_job_from_schedule(sched_item)
-                
-                scheduler_logger.info("✅ Schedules reloaded successfully")
-                return True
-        except Exception as e:
-            scheduler_logger.error(f"❌ Error reloading schedules: {str(e)}")
-            return False
-
 # Create scheduler instance
-scheduler = Scheduler() 
+scheduler = Scheduler()

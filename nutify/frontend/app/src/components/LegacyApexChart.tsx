@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, type CSSProperties } from 'react'
 
+import { translateChartTexts } from '../i18n/chartTexts'
 import { mergeApexThemeOptions, watchChartTheme } from '../lib/charts/theme'
 
 type ApexSeries = unknown[]
@@ -31,48 +32,9 @@ type ApexChartInstance = {
 
 type ApexChartConstructor = new (element: Element, options: Record<string, unknown>) => ApexChartInstance
 
-declare global {
-  interface Window {
-    ApexCharts?: ApexChartConstructor
-  }
-}
-
-const APEX_SCRIPT_SRC = `${import.meta.env.BASE_URL}vendor/apexcharts/apexcharts.min.js`
-let apexLoaderPromise: Promise<void> | null = null
-
-function loadApexScript(): Promise<void> {
-  if (typeof window === 'undefined') {
-    return Promise.resolve()
-  }
-
-  if (window.ApexCharts) {
-    return Promise.resolve()
-  }
-
-  if (apexLoaderPromise) {
-    return apexLoaderPromise
-  }
-
-  apexLoaderPromise = new Promise<void>((resolve, reject) => {
-    const existingScript = document.querySelector(`script[data-legacy-apex="true"]`) as HTMLScriptElement | null
-    if (existingScript) {
-      existingScript.addEventListener('load', () => resolve(), { once: true })
-      existingScript.addEventListener('error', () => reject(new Error('Failed to load legacy ApexCharts script')), {
-        once: true,
-      })
-      return
-    }
-
-    const script = document.createElement('script')
-    script.src = APEX_SCRIPT_SRC
-    script.async = true
-    script.dataset.legacyApex = 'true'
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Failed to load legacy ApexCharts script'))
-    document.head.appendChild(script)
-  })
-
-  return apexLoaderPromise
+async function loadApexCharts(): Promise<ApexChartConstructor> {
+  const module = await import('apexcharts')
+  return module.default as unknown as ApexChartConstructor
 }
 
 function mergeChartOptions(options: Record<string, unknown>, series: ApexSeries): Record<string, unknown> {
@@ -85,9 +47,9 @@ function mergeChartOptions(options: Record<string, unknown>, series: ApexSeries)
   const shouldDisableGrid = !hasExplicitGrid && (chartType === 'line' || chartType === 'area')
 
   return {
-    ...mergeApexThemeOptions(options),
+    ...translateChartTexts(mergeApexThemeOptions(options)),
     ...(shouldDisableGrid ? { grid: { show: false } } : {}),
-    series,
+    series: translateChartTexts(series),
   }
 }
 
@@ -119,19 +81,20 @@ export function LegacyApexChart({ options, series, className, style }: ApexChart
     readyRef.current = false
 
     const mountChart = async () => {
+      let ApexCharts: ApexChartConstructor
       try {
-        await loadApexScript()
+        ApexCharts = await loadApexCharts()
       } catch (error) {
-        console.error('Failed to load ApexCharts script', error)
+        console.error('Failed to load ApexCharts', error)
         return
       }
 
-      if (disposed || destroyedRef.current || !elementRef.current || !window.ApexCharts) {
+      if (disposed || destroyedRef.current || !elementRef.current) {
         return
       }
 
       try {
-        const chart = new window.ApexCharts(
+        const chart = new ApexCharts(
           elementRef.current,
           mergeChartOptions(optionsRef.current, seriesRef.current),
         )

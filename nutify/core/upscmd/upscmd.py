@@ -3,10 +3,8 @@
 Implements core runtime logic and helpers used by this feature.
 """
 
-import subprocess
-from datetime import datetime
+import re
 from ..db.ups import db, data_lock
-from ..db.ups.utils import ups_config
 from flask import current_app
 from core.settings import (
     UPSCMD_BIN,
@@ -16,6 +14,24 @@ import time
 from ..socket import notify_command_executed
 from core.logger import ups_logger as logger
 from core.multi_nut.target_scope import apply_target_scope, resolve_settings_target_id
+from core.nut_client import client_error, resolve_endpoint, run_authenticated, run_client
+from core.upsc_readiness import parse_upsc_output
+from .battery_test import BatteryTestTracker
+
+BATTERY_TEST_MAX_POLLS = 30
+BATTERY_TEST_POLL_SECONDS = 2
+BATTERY_TEST_KEYS = (
+    'ups.status',
+    'ups.test.result',
+    'battery.charge',
+    'battery.voltage',
+    'battery.runtime',
+)
+
+
+class CommandValidationError(ValueError):
+    """Raised when a command request is rejected before reaching the UPS."""
+
 
 logger.info("🌍 Initializing upscmd")
 
@@ -52,129 +68,114 @@ def _apply_command_scope(query, target_id=None):
         return apply_target_scope(UPSCommand, query, scoped_target_id), scoped_target_id
     return query, scoped_target_id
 
-def get_ups_commands():
+def _is_valid_command_name(command):
+    """Return True when the name is compatible with upscmd syntax."""
+    return bool(re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}', str(command or '')))
+
+
+def parse_command_list(raw_output):
+    """Parse ``upscmd -l`` output into command dictionaries."""
+    commands = []
+    parsing_commands = False
+    for line in str(raw_output or '').splitlines():
+        # Commands follow the line "Instant commands supported on UPS [ups]:"
+        if "Instant commands supported on UPS" in line:
+            parsing_commands = True
+            continue
+        if not parsing_commands or not line.strip():
+            continue
+        name, separator, description = line.partition(' - ')
+        commands.append({
+            'name': name.strip(),
+            'description': description.strip() if separator else name.strip(),
+            'type': 'command'
+        })
+    return commands
+
+
+def get_ups_commands(target_id=None):
     """
     Retrieve the list of available commands for the UPS
+    Args:
+        target_id (int, optional): Monitored target. Defaults to the primary UPS.
     Returns:
         list: List of available commands
     """
     try:
-        # Use UPS configuration from database
-        if not ups_config.is_initialized():
-            logger.error("UPS configuration not initialized")
+        endpoint = resolve_endpoint(target_id)
+        result = run_client([UPSCMD_BIN, '-l', endpoint.spec])
+        if result.returncode != 0:
+            logger.error(f"Error listing commands for {endpoint.spec}: {client_error(result)}")
             return []
-            
-        UPS_HOST = ups_config.host
-        UPS_NAME = ups_config.name
-        UPSCMD_USER = None
-        UPSCMD_PASSWORD = None
-        
-        # Get authentication info from NUT config files
-        try:
-            from core.db.nut_parser import get_nut_configuration
-            config = get_nut_configuration()
-            if config:
-                UPSCMD_USER = config.get('admin_user')
-                UPSCMD_PASSWORD = config.get('admin_password')
-        except Exception as e:
-            logger.warning(f"Could not load UPS authentication from configuration files: {str(e)}")
-        
-        logger.info("Execution of the upscmd -l command to get the list of commands")
-        # Execute the upscmd command to get the list of commands
-        ups_target = f"{UPS_NAME}@{UPS_HOST}"
-        
-        # Build command based on available credentials
-        if UPSCMD_USER and UPSCMD_PASSWORD:
-            result = subprocess.run([UPSCMD_BIN, '-u', UPSCMD_USER, '-p', UPSCMD_PASSWORD, '-l', ups_target], 
-                                  capture_output=True, 
-                                  text=True)
-        else:
-            result = subprocess.run([UPSCMD_BIN, '-l', ups_target], 
-                                  capture_output=True, 
-                                  text=True)
-        
-        logger.debug(f"Command output: {result.stdout}")
-        if result.stderr:
-            logger.error(f"Command error: {result.stderr}")
-        
-        commands = []
-        parsing_commands = False
-        
-        # Parsing of the output
-        for line in result.stdout.splitlines():
-            logger.debug(f"Parsing line: {line}")
-            
-            # Start parsing after the line "Instant commands supported on UPS [ups]:"
-            if "Instant commands supported on UPS" in line:
-                parsing_commands = True
-                continue
-                
-            if parsing_commands and line.strip():  # If we are parsing and the line is not empty
-                if ' - ' in line:  # Format: "command - description"
-                    name, description = line.split(' - ', 1)
-                    command = {
-                        'name': name.strip(),
-                        'description': description.strip(),
-                        'type': 'command'
-                    }
-                    logger.debug(f"Command found: {command}")
-                    commands.append(command)
-        
-        logger.info(f"Found {len(commands)} commands")
+
+        commands = parse_command_list(result.stdout)
+        logger.info(f"Found {len(commands)} commands for {endpoint.spec}")
         return commands
-        
+
     except Exception as e:
         logger.error(f"Error retrieving UPS commands: {str(e)}", exc_info=True)
         raise
 
-def execute_command(command, target_id=None):
+
+def _monitor_battery_test(ups_target, baseline, current_status):
+    """Follow a battery test that was just started and return its output lines."""
+    output = ["\nBattery test monitoring:"]
+    tracker = BatteryTestTracker(baseline)
+    tracker.is_finished(current_status)
+    previous = baseline
+
+    for _ in range(BATTERY_TEST_MAX_POLLS):
+        for key in BATTERY_TEST_KEYS:
+            if key in current_status and previous.get(key) != current_status[key]:
+                output.append(f"{key}: {current_status[key]}")
+        previous = {**previous, **current_status}
+
+        time.sleep(BATTERY_TEST_POLL_SECONDS)
+        current_status = get_ups_status(ups_target)
+        if tracker.is_finished(current_status):
+            output.append(f"ups.test.result: {current_status['ups.test.result']}")
+            return output
+
+    output.append("Monitoring ended before a new test result was reported. Check ups.test.result later.")
+    return output
+
+
+def execute_command(command, target_id=None, extra=None):
     """
     Execute a command on the UPS and monitor the result
     Args:
         command (str): Command to execute
+        target_id (int, optional): Monitored target. Defaults to the primary UPS.
+        extra (str, optional): Numeric argument, such as a delay in seconds
     Returns:
         tuple: (success, output)
     """
+    if not _is_valid_command_name(command):
+        raise CommandValidationError("Invalid command name")
+    argument = str(extra).strip() if extra is not None else ''
+    if argument and not re.fullmatch(r'[0-9]{1,6}', argument):
+        raise CommandValidationError("The command argument must be a whole number of seconds")
+    command_label = f"{command} {argument}" if argument else command
+
     try:
-        # Use UPS configuration from database
-        if not ups_config.is_initialized():
-            logger.error("UPS configuration not initialized")
-            return False, ["UPS configuration not initialized"]
-            
-        UPS_HOST = ups_config.host
-        UPS_NAME = ups_config.name
-        UPSCMD_USER = None
-        UPSCMD_PASSWORD = None
-        
-        # Get authentication info from NUT config files
-        try:
-            from core.db.nut_parser import get_nut_configuration
-            config = get_nut_configuration()
-            if config:
-                UPSCMD_USER = config.get('admin_user')
-                UPSCMD_PASSWORD = config.get('admin_password')
-        except Exception as e:
-            logger.warning(f"Could not load UPS authentication from configuration files: {str(e)}")
-            
-        logger.info(f"Execution of the command: {command}")
-        ups_target = f"{UPS_NAME}@{UPS_HOST}"
-        
-        # Execute the command
-        if UPSCMD_USER and UPSCMD_PASSWORD:
-            cmd = [UPSCMD_BIN, '-u', UPSCMD_USER, '-p', UPSCMD_PASSWORD, ups_target, command]
-        else:
-            cmd = [UPSCMD_BIN, ups_target, command]
-            
-        logger.debug(f"Complete command: {' '.join(cmd)}")
-        
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        endpoint = resolve_endpoint(target_id)
+        ups_target = endpoint.spec
+        supported = {item['name'] for item in get_ups_commands(target_id)}
+        if command not in supported:
+            raise CommandValidationError(f"Command {command} is not supported by {ups_target}")
+
+        logger.info(f"Execution of the command: {command_label} on {ups_target}")
+        starts_battery_test = command.startswith('test.battery.start')
+        baseline = get_ups_status(ups_target) if starts_battery_test else {}
+        arguments = [ups_target, command] + ([argument] if argument else [])
+        result = run_authenticated(UPSCMD_BIN, arguments, endpoint)
         success = result.returncode == 0
         
         output = []
-        if result.stdout:
-            output.append(f"Output command: {str(result.stdout.strip())}")
-        if result.stderr and result.stderr.strip() != "OK":
-            output.append(f"Errors: {str(result.stderr.strip())}")
+        if success and result.stdout.strip():
+            output.append(f"Output command: {result.stdout.strip()}")
+        if not success:
+            output.append(f"Errors: {client_error(result)}")
             
         # Wait a moment to allow the UPS to update its status
         time.sleep(1)
@@ -219,31 +220,13 @@ def execute_command(command, target_id=None):
             output.append("ups.status: " + current_status.get('ups.status', 'N/A'))
             output.append("ups.test.result: " + current_status.get('ups.test.result', 'N/A'))
             
+        elif starts_battery_test and success:
+            output.extend(_monitor_battery_test(ups_target, baseline, current_status))
+
         elif command.startswith('test.battery.'):
-            # Test battery (various types)
-            output.append("\nBattery test monitoring:")
-            prev_status = current_status
-            
-            for _ in range(30):
-                time.sleep(2)
-                current_status = get_ups_status(ups_target)
-                
-                # Relevant parameters for battery test
-                relevant_params = {
-                    'ups.status': 'UPS status',
-                    'ups.test.result': 'Test result',
-                    'battery.charge': 'Battery charge',
-                    'battery.voltage': 'Battery voltage',
-                    'battery.runtime': 'Estimated runtime'
-                }
-                
-                for key, label in relevant_params.items():
-                    if key in current_status and (key not in prev_status or prev_status[key] != current_status[key]):
-                        output.append(f"{key}: {current_status[key]}")
-                
-                prev_status = current_status
-                if 'ups.test.result' in current_status and 'Done' in current_status['ups.test.result']:
-                    break
+            output.append("\nBattery test status:")
+            output.append("ups.status: " + current_status.get('ups.status', 'N/A'))
+            output.append("ups.test.result: " + current_status.get('ups.test.result', 'N/A'))
                     
         elif command.startswith('calibrate.'):
             # Calibration commands
@@ -297,7 +280,7 @@ def execute_command(command, target_id=None):
         resolved_target_id = resolve_settings_target_id(target_id)
         with data_lock:
             cmd_log = UPSCommand(
-                command=command,
+                command=command_label,
                 success=success,
                 output=final_output
             )
@@ -307,10 +290,12 @@ def execute_command(command, target_id=None):
             db.session.commit()
             
         # Notify the result via socket
-        notify_command_executed(command, success, final_output)
+        notify_command_executed(command_label, success, final_output)
         
         return success, final_output
         
+    except CommandValidationError:
+        raise
     except Exception as e:
         logger.error(f"Error in the execution of the command {command}: {str(e)}", exc_info=True)
         
@@ -320,7 +305,7 @@ def execute_command(command, target_id=None):
         resolved_target_id = resolve_settings_target_id(target_id)
         with data_lock:
             cmd_log = UPSCommand(
-                command=command,
+                command=command_label,
                 success=False,
                 output=str(e)
             )
@@ -328,42 +313,21 @@ def execute_command(command, target_id=None):
                 cmd_log.target_id = resolved_target_id
             db.session.add(cmd_log)
             db.session.commit()
-        notify_command_executed(command, False, str(e))
+        notify_command_executed(command_label, False, str(e))
         raise
 
 def get_ups_status(ups_target):
     """Get the current status of the UPS"""
     try:
         logger.debug(f"Getting UPS status for {ups_target}")
-        result = subprocess.run([UPSC_BIN, ups_target], capture_output=True, text=True)
-        
+        result = run_client([UPSC_BIN, ups_target])
         if result.returncode == 0:
-            status = {}
-            for line in result.stdout.splitlines():
-                if ':' in line:
-                    key, value = line.split(':', 1)
-                    key = key.strip()
-                    value = value.strip()
-                    if any(k in key.lower() for k in ['ups.status', 'ups.test.result', 'battery.charge', 
-                                                    'battery.voltage', 'input.voltage', 'output.voltage']):
-                        status[key] = value
-            return status
-        else:
-            logger.error(f"Error getting UPS status: {result.stderr}")
-            return {}
+            return parse_upsc_output(result.stdout)
+        logger.error(f"Error getting UPS status: {client_error(result)}")
+        return {}
     except Exception as e:
         logger.error(f"Error getting UPS status: {str(e)}")
         return {}
-
-def get_status_changes(old_status, new_status):
-    """
-    Compare two UPS states and returns the differences
-    """
-    changes = []
-    for key in new_status:
-        if key not in old_status or old_status[key] != new_status[key]:
-            changes.append(f"{key}: {new_status[key]}")
-    return changes
 
 def get_command_stats(target_id=None):
     """

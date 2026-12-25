@@ -12,9 +12,10 @@ from flask import current_app
 from .oidc_config import OIDCSettings, load_oidc_settings, public_oidc_config
 
 try:
+    from authlib.integrations.base_client.errors import InvalidUserInfoError
     from authlib.integrations.flask_client import OAuth
 except ImportError:  # pragma: no cover - deployment dependency guard
-    OAuth = None
+    InvalidUserInfoError = OAuth = None
 
 
 EXTENSION_KEY = 'nutify_oidc'
@@ -215,6 +216,8 @@ def _merge_verified_userinfo(client, token: dict, id_claims: Dict[str, Any], sub
         return dict(id_claims)
     try:
         userinfo = dict(client.userinfo(token=token) or {})
+    except InvalidUserInfoError as exc:
+        raise OIDCError('OIDC UserInfo response failed validation') from exc
     except Exception:
         return dict(id_claims)
     if not userinfo:

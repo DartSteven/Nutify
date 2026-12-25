@@ -3,12 +3,10 @@
 Defines API endpoints and response handlers for this feature domain.
 """
 
-from datetime import datetime, timedelta
-import pytz
+from datetime import datetime
 from flask import Blueprint, request, jsonify
 from core.logger import report_logger as logger
 from core.report.report import report_manager
-from core.db.ups import db, data_lock
 from core.multi_nut.target_scope import resolve_settings_target_id
 
 api_report = Blueprint('api_report', __name__)
@@ -121,63 +119,3 @@ def send_report():
     except Exception as e:
         logger.error(f"Error in send_report API: {str(e)}", exc_info=True)
         return jsonify({'status': 'error', 'message': str(e)}), 500
-
-@api_report.route('/api/report/schedule', methods=['GET'])
-def get_report_schedules():
-    """Get all report schedules"""
-    try:
-        target_id = _resolve_target_id()
-        schedules = report_manager.get_schedules(target_id=target_id)
-        return jsonify({'status': 'success', 'schedules': schedules})
-    except Exception as e:
-        logger.error(f"Error in get_report_schedules API: {str(e)}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500
-
-@api_report.route('/api/report/schedule', methods=['POST'])
-def save_report_schedule():
-    """Save a report schedule configuration"""
-    try:
-        data = request.get_json()
-        
-        if not data:
-            return jsonify({'status': 'error', 'message': 'No data provided'}), 400
-        
-        target_id = _resolve_target_id(data)
-        data['target_id'] = target_id
-
-        # Save the schedule
-        result = report_manager.save_schedule(data, target_id=target_id)
-        
-        if result.get('success'):
-            return jsonify({
-                'status': 'success',
-                'id': result.get('id')
-            })
-        else:
-            return jsonify({
-                'status': 'error',
-                'message': result.get('error', 'Failed to save schedule')
-            }), 400
-            
-    except Exception as e:
-        logger.error(f"Error in save_report_schedule API: {str(e)}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500
-
-@api_report.route('/api/report/schedule/<int:schedule_id>', methods=['DELETE'])
-def delete_report_schedule(schedule_id):
-    """Delete a report schedule"""
-    try:
-        target_id = _resolve_target_id()
-        result = report_manager.delete_schedule(schedule_id, target_id=target_id)
-        
-        if result.get('success'):
-            return jsonify({'status': 'success'})
-        else:
-            return jsonify({
-                'status': 'error',
-                'message': result.get('error', 'Failed to delete schedule')
-            }), 400
-            
-    except Exception as e:
-        logger.error(f"Error in delete_report_schedule API: {str(e)}", exc_info=True)
-        return jsonify({'status': 'error', 'message': str(e)}), 500 

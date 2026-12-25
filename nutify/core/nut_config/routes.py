@@ -4,30 +4,33 @@ NUT Configuration Routes.
 This module provides Flask routes for managing NUT configuration.
 """
 
-from flask import Blueprint, jsonify, request, redirect, url_for, current_app, send_file, session
+from flask import Blueprint, jsonify, request, redirect, url_for, current_app, session
 from .config import is_nut_configured, check_nut_config_files
 from core.settings import (
-    INSTANCE_PATH, DB_NAME, NUT_CONF_DIR, UPSC_BIN, UPSC_CMD,
-    UPSD_BIN, UPSDRVCTL_BIN, NUT_START_DRIVER_CMD, NUT_START_SERVER_CMD,
-    NUT_STOP_DRIVER_CMD, NUT_STOP_SERVER_CMD, NUT_STOP_MONITOR_CMD, NUT_DRIVER_DIR,
-    NUT_SCANNER_CMD, NUT_SERVICE_START_TIMEOUT
+    INSTANCE_PATH,
+    DB_NAME,
+    NUT_CONF_DIR,
+    UPSC_BIN,
+    UPSD_BIN,
+    UPSDRVCTL_BIN,
+    NUT_START_DRIVER_CMD,
+    NUT_START_SERVER_CMD,
+    NUT_STOP_SERVER_CMD,
+    NUT_DRIVER_DIR,
+    NUT_SCANNER_CMD,
+    NUT_SERVICE_START_TIMEOUT,
 )
 from core.logger import system_logger as logger
 from core.react_frontend import serve_react_index
 import os
 import datetime
 import re
-import sys
 import subprocess
 import time
-import shutil
 import requests
 from stat import S_IRWXU, S_IRWXG, S_IROTH, S_IXOTH
-import platform
-import tempfile
 import os.path
 import pytz
-import json
 from sqlalchemy import create_engine, MetaData, Table, Column, String, Integer, Boolean, DateTime, Float, Text, ForeignKey, text, inspect
 from sqlalchemy.sql import select, func
 
@@ -85,23 +88,6 @@ def normalize_target_mode(value):
     if normalized in {'standalone', 'netserver', 'netclient'}:
         return normalized
     return 'netclient'
-
-
-def normalize_db_strategy(value):
-    """Normalize per-target storage strategy.
-
-    Shared-only phase:
-    setup currently enforces shared DB for all targets.
-    """
-    return 'shared'
-
-
-def normalize_shard_granularity(value):
-    """Normalize per-target shard granularity."""
-    normalized = str(value or '').strip().lower()
-    if normalized in {'day', 'month'}:
-        return normalized
-    return 'month'
 
 
 def normalize_notify_scope(value):
@@ -363,23 +349,6 @@ def validate_targets_for_topology(targets, topology):
     if normalized_topology == 'local_only':
         if any(target.get('connection_type') == 'remote_nut' for target in targets):
             raise ValueError('Local-only topology accepts only local driver targets')
-
-def get_timezones():
-    """Read the list of timezones from the TimeZone.readme file"""
-    timezones = []
-    try:
-        with open(TIMEZONE_FILE, 'r') as f:
-            for line in f:
-                line = line.strip()
-                # Skip empty lines, comments, and section headers
-                if not line or line.startswith('#') or line.startswith('##'):
-                    continue
-                timezones.append(line)
-        return timezones
-    except Exception as e:
-        logger.error(f"Error reading timezone file: {str(e)}")
-        # Return a default list of common timezones
-        return ['Europe/Rome', 'America/New_York', 'Asia/Tokyo', 'Australia/Sydney']
 
 @nut_config_bp.route('/welcome')
 def welcome():
@@ -2481,12 +2450,12 @@ def save_config():
         if not has_direct_config:
             if connection_scenario == 'remote_nut' and nut_mode != 'netclient':
                 nut_mode = 'netclient'
-                logger.info(f"Automatically correcting NUT mode to 'netclient' for remote_nut scenario")
+                logger.info("Automatically correcting NUT mode to 'netclient' for remote_nut scenario")
             elif connection_scenario in ['local_usb', 'local_serial'] and nut_mode not in ['standalone', 'netserver']:
                 # For local connections, mode must be standalone or netserver
                 if nut_mode == 'netclient':
                     nut_mode = 'standalone'
-                    logger.info(f"Automatically correcting NUT mode to 'standalone' for local UPS scenario")
+                    logger.info("Automatically correcting NUT mode to 'standalone' for local UPS scenario")
 
         if monitoring_profile == 'multi' and multi_targets and not has_direct_config:
             try:
@@ -3225,4 +3194,4 @@ def register_routes(app):
             return serve_react_index()
     
     logger.info("✅ Registered NUT Configuration routes")
-    return app 
+    return app

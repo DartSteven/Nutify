@@ -327,6 +327,17 @@ def require_admin(f):
         return f(*args, **kwargs)
     return _mark_auth_metadata(decorated_function, 'admin')
 
+def current_user_has_permission(page_name) -> bool:
+    """Return True when the authenticated user may use the given section."""
+    if is_auth_disabled() or is_admin():
+        return True
+    current_user = get_current_user()
+    if not current_user or not LoginAuth:
+        return False
+    user = LoginAuth.query.filter_by(id=current_user['id'], is_active=True).first()
+    return bool(user and user.has_permission(page_name))
+
+
 def require_permission(page_name):
     """
     Decorator to require specific page permission for a route.

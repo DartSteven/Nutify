@@ -110,19 +110,18 @@ def initialize_timezone():
 # Initialize timezone immediately
 initialize_timezone()
 
-from flask import Flask, render_template, request, jsonify, send_from_directory, redirect, url_for
-from flask_socketio import SocketIO, emit
+from flask import Flask, redirect, url_for
+from flask_socketio import SocketIO
 from core.socket_config import socketio_server_options
 import datetime
 import sys
 import threading
 import time
 from flask_talisman import Talisman
-import json
-from sqlalchemy import text, inspect
+from sqlalchemy import inspect
 
 # Import the new NUT config module
-from core.nut_config import check_nut_config_files, is_nut_configured
+from core.nut_config import check_nut_config_files
 from core.nut_config.routes import register_routes as register_nut_config_routes
 from core.nut_config.api_nut_config import register_api_routes as register_nut_config_api_routes
 
@@ -130,16 +129,10 @@ from core.nut_config.api_nut_config import register_api_routes as register_nut_c
 from core.nut import register_api_routes as register_nut_daemon_api_routes
 
 # Import the new NUT daemon module for managing NUT services
-from core.nut.nut_daemon import (
-    start_nut_services,
-    NUTConfigError,
-    NUTStartupError,
-    NUTShutdownError,
-    get_nut_mode
-)
+from core.nut.nut_daemon import start_nut_services, NUTConfigError, NUTStartupError, get_nut_mode
 
 # Import nut_parser for NUT configuration file parsing
-from core.db.nut_parser import get_ups_connection_params, refresh_config
+from core.db.nut_parser import get_ups_connection_params
 
 # Import db_patch for database schema patching
 from core.db.db_patch import (
@@ -153,11 +146,21 @@ is_nut_configured, missing_nut_files = check_nut_config_files()
 
 # Import only the essential components when in setup mode
 from core.settings import (
-    DEBUG_MODE, SERVER_PORT, SERVER_HOST,
-    DB_NAME, LOG_LEVEL, LOG_FILE, LOG_FILE_ENABLED,
-    LOG_FORMAT, LOG_LEVEL_DEBUG, LOG_LEVEL_INFO,
-    INSTANCE_PATH, DB_URI, LOG_WERKZEUG,
-    SSL_ENABLED, SSL_CERT, SSL_KEY, UPSC_BIN, init_application_timezone,
+    DEBUG_MODE,
+    SERVER_PORT,
+    SERVER_HOST,
+    DB_NAME,
+    LOG_LEVEL,
+    LOG_FILE,
+    LOG_FILE_ENABLED,
+    LOG_FORMAT,
+    INSTANCE_PATH,
+    DB_URI,
+    LOG_WERKZEUG,
+    SSL_ENABLED,
+    SSL_CERT,
+    SSL_KEY,
+    UPSC_BIN,
     get_workspace_monitoring_profile as get_workspace_profile_setting,
     get_target_timezone as get_target_timezone_setting,
 )
@@ -256,24 +259,19 @@ if is_fully_configured:
         db,
         configure_ups,
     )
-    from core.db.initializer import init_database
     from core.routes import register_routes
     from core.api import register_api_routes
     from core.energy.api_energy import register_api_routes as register_energy_api_routes
     from core.battery.api_battery import register_api_routes as register_battery_api_routes
     from core.advanced.api_advanced import register_api_routes as register_advanced_api_routes
-    from core.mail import init_notification_settings
-    from core.mail.api_mail import register_mail_api_routes
     from core.report import api_report, routes_report
     from core.settings.api_settings import api_settings
     from core.settings.routes_settings import routes_settings
-    from core.logger import routes_logger, api_logger
     from core.socket import socketio
     from core.upsmon import api_upsmon, routes_upsmon
     from core.scheduler import scheduler, register_scheduler_routes
     from core.logger.api_logger import api_logger
     from core.logger.routes_logger import routes_logger
-    from core.db.model_classes import register_models_for_global_access
     from core.multi_nut import (
         get_multi_polling_sleep_seconds,
         poll_multi_targets_once,
@@ -284,7 +282,6 @@ if is_fully_configured:
     from core.options.routes_options import routes_options
 else:
     # Create a minimal socketio instance when in setup mode
-    from flask_socketio import SocketIO
     socketio = SocketIO()
     logger.warning("🔧 Starting in SETUP MODE - some components are not fully configured")
     if not is_nut_configured:
@@ -333,10 +330,12 @@ try:
     from core.auth import setup_session_config
     from core.auth.security import init_auth_security
     from core.auth.oidc import init_oidc_module
+    from core.auth.proxy_auth import init_proxy_auth
 
     setup_session_config(app)
     init_auth_security(app, logger)
     init_oidc_module(app, logger)
+    init_proxy_auth(app, logger)
 except Exception as auth_bootstrap_error:
     logger.warning(f"⚠️ Early auth security bootstrap failed: {auth_bootstrap_error}")
 
@@ -446,12 +445,12 @@ def ensure_database_permissions():
                     # Fix ownership and permissions if needed
                     if uid != nut_uid or gid != nut_gid:
                         os.chown(db_path, nut_uid, nut_gid)
-                        logger.info(f"Changed database ownership to nut:nut")
+                        logger.info("Changed database ownership to nut:nut")
                     
                     # Fix permissions if needed (664 = rw-rw-r--)
                     if (mode & 0o777) != 0o664:
                         os.chmod(db_path, 0o664)
-                        logger.info(f"Changed database permissions to 664")
+                        logger.info("Changed database permissions to 664")
                     
                     # Also check for SQLite journal files
                     for ext in ["-journal", "-wal", "-shm"]:
@@ -482,7 +481,7 @@ def ensure_database_permissions():
             # Set directory permissions
             try:
                 os.chmod(db_dir, 0o775)  # rwxrwxr-x
-                logger.info(f"Set database directory permissions to 775")
+                logger.info("Set database directory permissions to 775")
             except Exception as e:
                 logger.warning(f"Failed to set directory permissions: {str(e)}")
     except Exception as e:
@@ -566,6 +565,17 @@ if is_fully_configured:
     register_blueprint_if_not_exists(app, routes_upsmon)
     register_blueprint_if_not_exists(app, api_options)
     register_blueprint_if_not_exists(app, routes_options)
+
+    from core.extranotifs.webpush.routes import api_webpush
+    from core.device.api_device import api_device
+    from core.energy.api_tariff import api_tariff
+    from core.notifications.api_notifications import api_notifications
+    from core.overview.api_overview import api_overview
+    register_blueprint_if_not_exists(app, api_webpush)
+    register_blueprint_if_not_exists(app, api_notifications)
+    register_blueprint_if_not_exists(app, api_device)
+    register_blueprint_if_not_exists(app, api_tariff)
+    register_blueprint_if_not_exists(app, api_overview)
 else:
     # Minimal configuration for setup mode
     socketio.init_app(
@@ -744,7 +754,7 @@ def init_app():
             
             # Use the global CACHE_TIMEZONE that was initialized at startup
             logger.info(f"🕒 Application display timezone: {CACHE_TIMEZONE.zone}")
-            logger.info(f"🕒 Database timezone: UTC (fixed)")
+            logger.info("🕒 Database timezone: UTC (fixed)")
             logger.info("=" * 60)
             
             # Small delay to ensure logs are displayed in order
@@ -889,7 +899,7 @@ def init_app():
                 logger.info("🔍 Checking database integrity...")
                 try:
                     # Check if tables exist by doing a simple query
-                    with db.engine.connect() as conn:
+                    with db.engine.connect():
                         # Use Inspector to check if the table exists - pure ORM approach
                         inspector = inspect(db.engine)
                         tables_check = 'ups_variables_upscmd' in inspector.get_table_names()
@@ -1134,67 +1144,27 @@ def init_app():
 if __name__ == '__main__':
     warnings.filterwarnings("ignore", message="resource_tracker: There appear to be .* leaked semaphore objects to clean up at shutdown")
     
-    # Configure SSL context if enabled
-    ssl_context = None
+    ssl_options = {}
     if SSL_ENABLED:
         if os.path.exists(SSL_CERT) and os.path.exists(SSL_KEY):
             logger.info(f"🔒 SSL enabled with certificate: {SSL_CERT}")
-            ssl_context = (SSL_CERT, SSL_KEY)
-            
-            # Create a wsgi.py file for gunicorn
-            wsgi_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wsgi.py')
-            with open(wsgi_path, 'w') as f:
-                f.write("""
-import os
-import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from app import app, socketio, init_app
-
-# Initialize the application when running with gunicorn
-init_app()
-
-if __name__ == '__main__':
-    socketio.run(app)
-""")
-            
-            # Start with gunicorn for SSL support
-            import subprocess
-            logger.info("Starting application with SSL via gunicorn")
-            cmd = [
-                "gunicorn", 
-                "--worker-class", "eventlet", 
-                "-w", "1", 
-                "--certfile", SSL_CERT, 
-                "--keyfile", SSL_KEY,
-                "-b", f"{SERVER_HOST}:{SERVER_PORT}", 
-                "wsgi:app"
-            ]
-            logger.info(f"Starting gunicorn with SSL: {' '.join(cmd)}")
-            subprocess.Popen(cmd, cwd=os.path.dirname(os.path.abspath(__file__)))
-            
-            # Keep the main process running to handle signals
-            import time
-            try:
-                while True:
-                    time.sleep(1)
-            except KeyboardInterrupt:
-                logger.info("Shutting down...")
-                sys.exit(0)
+            # The handshake runs in the thread of each connection, so a client that never
+            # completes it cannot keep the others waiting.
+            ssl_options = {
+                'certfile': SSL_CERT,
+                'keyfile': SSL_KEY,
+                'do_handshake_on_connect': False,
+            }
         else:
             logger.warning(f"⚠️ SSL certificates not found at {SSL_CERT} and {SSL_KEY}. Running without SSL.")
-            ssl_context = None
-            # Initialize without SSL since we're not using gunicorn
-            init_app()
-    else:
-        # Initialize without SSL
-        init_app()
-    
-    # Only run socketio directly if not using SSL
-    if not SSL_ENABLED or ssl_context is None:
-        socketio.run(app, 
-            debug=DEBUG_MODE, 
-            host=SERVER_HOST, 
-            port=SERVER_PORT,
-            log_output=use_werkzeug,
-            use_reloader=False
-        )
+
+    init_app()
+    socketio.run(
+        app,
+        debug=DEBUG_MODE,
+        host=SERVER_HOST,
+        port=SERVER_PORT,
+        log_output=use_werkzeug,
+        use_reloader=False,
+        **ssl_options,
+    )

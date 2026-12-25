@@ -3,17 +3,10 @@
 Defines API endpoints and response handlers for this feature domain.
 """
 
-from flask import jsonify, request, current_app
-from datetime import datetime
+from flask import jsonify, request
 from ..db.ups import db, data_lock
-from .mail import (
-    test_email_config, save_mail_config,
-    test_notification, get_current_email_settings
-)
-from .provider import (
-    get_all_providers, get_provider_config, get_provider_list,
-    add_provider, update_provider, remove_provider
-)
+from .mail import test_email_config, save_mail_config, test_notification
+from .provider import get_all_providers, get_provider_config, add_provider, update_provider, remove_provider
 from core.logger import web_logger as logger
 from core.multi_nut.target_scope import apply_target_scope, resolve_settings_target_id
 
@@ -29,10 +22,6 @@ def _notification_scoped_query(notification_model, target_id=None):
     scoped_target_id = resolve_settings_target_id(target_id)
     return apply_target_scope(notification_model, notification_model.query, scoped_target_id), scoped_target_id
 
-
-def _schedule_scoped_query(schedule_model, target_id=None):
-    scoped_target_id = resolve_settings_target_id(target_id)
-    return apply_target_scope(schedule_model, schedule_model.query, scoped_target_id), scoped_target_id
 
 def register_mail_api_routes(app):
     """Register all email-related API routes."""
@@ -315,7 +304,6 @@ def register_mail_api_routes(app):
             
             # If no ID is provided, create a new configuration
             is_new_config = 'id' not in config_data
-            scoped_target_id = None
             config_data['target_id'] = None
             if is_new_config:
                 # Find the next available ID by checking for gaps
@@ -672,7 +660,6 @@ def register_mail_api_routes(app):
             data = request.get_json()
             to_email = data.get('to_email')
             event_type = data.get('event_type')
-            is_test = data.get('is_test', False)
             
             if not to_email:
                 return jsonify({

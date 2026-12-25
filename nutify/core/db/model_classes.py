@@ -36,6 +36,8 @@ class ModelClasses:
     UPSMonitorTargetProfile = None
     UPSMonitorVariableMapping = None
     ScriptAction = None
+    FeatureSetting = None
+    WebPushSubscription = None
     
     # Legacy placeholders kept for compatibility. Runtime UPS telemetry is unified in UPSMonitorData.
     UPSStaticData = None
@@ -84,6 +86,8 @@ def init_model_classes(db_instance, timezone_getter):
     models.UPSMonitorTargetProfile = orm_models['UPSMonitorTargetProfile']
     models.UPSMonitorVariableMapping = orm_models['UPSMonitorVariableMapping']
     models.ScriptAction = orm_models['ScriptAction']
+    models.FeatureSetting = orm_models['FeatureSetting']
+    models.WebPushSubscription = orm_models['WebPushSubscription']
     
     # Log models loaded
     logger.info(f"✅ Loaded {len(orm_models)} ORM models from orm package")
@@ -111,21 +115,3 @@ def register_models_for_global_access(models, db_instance):
     register_models_for_scheduler()
     
     logger.info("✅ Models registered for global access")
-
-
-def register_dynamic_models(models, static_model, dynamic_model):
-    """
-    Register legacy model placeholders in ModelClasses.
-    
-    Args:
-        models: ModelClasses instance
-        static_model: UPSStaticData model class
-        dynamic_model: UPSDynamicData model class
-    """
-    from core.logger import database_logger as logger
-    
-    # Register dynamic models
-    models.UPSStaticData = static_model
-    models.UPSDynamicData = dynamic_model
-    
-    logger.info("✅ Registered dynamic models in ModelClasses") 

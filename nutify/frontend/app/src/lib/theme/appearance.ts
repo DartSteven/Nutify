@@ -1,4 +1,5 @@
-export type InterfaceSkin = 'classic' | 'next'
+const INTERFACE_SKINS = ['classic', 'next', 'console'] as const
+export type InterfaceSkin = (typeof INTERFACE_SKINS)[number]
 export type ColorTheme = 'light' | 'dark'
 
 export type AppearancePreference = {
@@ -11,7 +12,8 @@ export const APPEARANCE_COLOR_STORAGE_KEY = 'theme'
 export const APPEARANCE_EVENT = 'nutify:appearance-changed'
 
 function normalizeSkin(value: unknown): InterfaceSkin {
-  return String(value ?? '').trim().toLowerCase() === 'next' ? 'next' : 'classic'
+  const normalized = String(value ?? '').trim().toLowerCase()
+  return INTERFACE_SKINS.find((skin) => skin === normalized) ?? 'classic'
 }
 
 function normalizeColor(value: unknown): ColorTheme {

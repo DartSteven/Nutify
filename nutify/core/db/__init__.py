@@ -15,12 +15,10 @@ from .integrity import check_database_integrity
 from .models import init_models
 from .nut_parser import get_ups_connection_params, get_nut_configuration, refresh_config
 from .internal_checker import (
-    connection_monitor, 
-    check_ups_connection, 
-    is_ups_connected, 
-    start_connection_monitoring, 
-    stop_connection_monitoring,
-    get_ups_connection_status
+    connection_monitor,
+    is_ups_connected,
+    start_connection_monitoring,
+    get_ups_connection_status,
 )
 
 # Export the public API
@@ -35,9 +33,7 @@ __all__ = [
     'get_nut_configuration',
     'refresh_config',
     'connection_monitor',
-    'check_ups_connection',
     'is_ups_connected',
     'start_connection_monitoring',
-    'stop_connection_monitoring',
     'get_ups_connection_status'
 ] 

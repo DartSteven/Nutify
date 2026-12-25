@@ -3,18 +3,12 @@
 Implements core runtime logic and helpers used by this feature.
 """
 
-from flask import render_template, jsonify, request, current_app, has_request_context
+from flask import request, current_app, has_request_context
 from datetime import datetime, timedelta
-from ..db.ups import (
-    db, get_ups_data, get_historical_data, get_supported_value, get_ups_model,
-    VariableConfig, data_lock, ups_data_cache
-)
-from sqlalchemy import func
+from ..db.ups import db, get_ups_model, VariableConfig
 import pytz
 from .. import settings
 from core.logger import energy_logger as logger
-import requests
-from ..mail import NotificationSettings
 from typing import TypeVar
 from core.settings import parse_time_format
 from core.multi_nut.target_scope import apply_target_scope, apply_target_scope_with_global, resolve_settings_target_id
@@ -66,14 +60,6 @@ def _get_variable_config_row(include_global_fallback=True):
     row = query.order_by(model.id.desc()).first()
     return row, scoped_target_id
 
-def calculate_trend(current, previous):
-    """Calculate the percentage trend between two values"""
-    if not previous or previous == 0:
-        return 0
-    if current < 0.001 and previous < 0.001:  # Avoid division by very small numbers
-        return 0
-    trend = ((current - previous) / previous) * 100
-    return min(max(round(trend, 1), -100), 1000)  # Limit the trend between -100% and 1000%
 
 def get_nominal_power(latest_data):
     """Get UPS nominal power following the hierarchy:
@@ -116,9 +102,6 @@ def get_energy_data(days=1, start_date=None, end_date=None):
         end_date: optional end date (datetime)
     """
     try:
-        # Import db instance early to ensure availability
-        from core.db.ups import db 
-        
         UPSDynamicData = get_ups_model()
         
         # If specific dates are provided, use them
@@ -167,17 +150,6 @@ def get_energy_data(days=1, start_date=None, end_date=None):
         
         # For Real-time uses data from cache
         elif period_type == 'realtime':
-            try:
-                from core.db.ups import ups_data_cache
-                cache_data = ups_data_cache.data
-                if cache_data and len(cache_data) > 0:
-                    # Ensure the last data is valid
-                    latest_cache = cache_data[-1]
-                    if 'ups_load' in latest_cache and 'ups_realpower_nominal' in latest_cache:
-                        return format_realtime_data(latest_cache)
-            except Exception as e:
-                logger.error(f"Error getting cache data: {str(e)}")
-            # Fallback to existing method if cache fails
             latest = UPSDynamicData.query\
                 .filter(
                     UPSDynamicData.ups_load.isnot(None) | 
@@ -310,120 +282,7 @@ def get_energy_data(days=1, start_date=None, end_date=None):
         logger.error(f"Error getting energy data: {str(e)}")
         return default_energy_response()
 
-def get_today_detailed_data(now, from_time, to_time):
-    """Handles today's data by combining complete hours and partial minutes"""
-    try:
-        UPSDynamicData = get_ups_model()
-        
-        start_time = now.replace(
-            hour=int(from_time.split(':')[0]),
-            minute=int(from_time.split(':')[1]),
-            second=0
-        )
-        end_time = now.replace(
-            hour=int(to_time.split(':')[0]),
-            minute=int(to_time.split(':')[1]),
-            second=59
-        )
-        
-        logger.debug(f"Getting detailed data from {start_time} to {end_time}")
-        
-        # Get hourly data for complete hours
-        hourly_data = UPSDynamicData.query\
-            .filter(
-                UPSDynamicData.timestamp_utc >= start_time,
-                UPSDynamicData.timestamp_utc <= end_time,
-                UPSDynamicData.ups_realpower_hrs.isnot(None)
-            ).all()
-            
-        # Get minute data for the last partial hour
-        last_hour = end_time.replace(minute=0, second=0)
-        minute_data = UPSDynamicData.query\
-            .filter(
-                UPSDynamicData.timestamp_utc >= last_hour,
-                UPSDynamicData.timestamp_utc <= end_time,
-                UPSDynamicData.ups_realpower.isnot(None)
-            ).all()
-            
-        # Calculate statistics for hourly data
-        hourly_stats = calculate_energy_stats(hourly_data, 'hrs')
-        
-        # Calculate statistics for minute data
-        minute_stats = calculate_energy_stats(minute_data, 'realtime')
-        
-        # Combine results
-        combined_stats = {
-            'totalEnergy': round(hourly_stats['totalEnergy'] + minute_stats['totalEnergy'], 2),
-            'totalCost': round(hourly_stats['totalCost'] + minute_stats['totalCost'], 2),
-            'avgLoad': round((hourly_stats['avgLoad'] + minute_stats['avgLoad']) / 2, 1),
-            'co2': round(hourly_stats['co2'] + minute_stats['co2'], 2),
-            'efficiency': {
-                'peak': max(hourly_stats['efficiency']['peak'], minute_stats['efficiency']['peak']),
-                'average': round((hourly_stats['efficiency']['average'] + minute_stats['efficiency']['average']) / 2, 1)
-            }
-        }
 
-        # Add trends
-        previous_start = start_time - timedelta(days=1)
-        previous_end = end_time - timedelta(days=1)
-        
-        previous_data = UPSDynamicData.query\
-            .filter(
-                UPSDynamicData.timestamp_utc >= previous_start,
-                UPSDynamicData.timestamp_utc <= previous_end
-            ).all()
-            
-        previous_stats = calculate_energy_stats(previous_data, 'hrs')
-        
-        combined_stats['trends'] = {
-            'energy': calculate_trend(combined_stats['totalEnergy'], previous_stats['totalEnergy']),
-            'cost': calculate_trend(combined_stats['totalCost'], previous_stats['totalCost']),
-            'load': calculate_trend(combined_stats['avgLoad'], previous_stats['avgLoad']),
-            'co2': calculate_trend(combined_stats['co2'], previous_stats['co2'])
-        }
-        
-        return combined_stats
-        
-    except Exception as e:
-        logger.error(f"Error in get_today_detailed_data: {str(e)}")
-        return default_energy_response()
-
-def get_today_energy_data(now):
-    """Get hourly data for today"""
-    start_time = now.replace(hour=0, minute=0, second=0)
-    
-    # Query only on hourly data
-    hourly_data = UPSDynamicData.query\
-        .filter(
-            UPSDynamicData.timestamp_utc >= start_time,
-            UPSDynamicData.timestamp_utc <= now,
-            UPSDynamicData.ups_realpower_hrs.isnot(None)
-        ).order_by(UPSDynamicData.timestamp_utc.asc()).all()
-        
-    return calculate_energy_stats(hourly_data, 'hrs')
-
-def get_period_energy_data(now, days):
-    """Get data for periods longer than one day"""
-    try:
-        UPSDynamicData = get_ups_model()
-        
-        start_time = now - timedelta(days=days)
-        
-        logger.debug(f"Getting period data from {start_time} to {now}")
-        
-        # Query on daily data
-        daily_data = UPSDynamicData.query\
-            .filter(
-                UPSDynamicData.timestamp_utc >= start_time,
-                UPSDynamicData.timestamp_utc <= now,
-                UPSDynamicData.ups_realpower_days.isnot(None)
-            ).order_by(UPSDynamicData.timestamp_utc.asc()).all()
-            
-        return calculate_energy_stats(daily_data, 'days')
-        
-    except Exception as e:
-        logger.error(f"Error in get_period_energy_data: {str(e)}")
-        return default_energy_response()
 
 def calculate_energy_stats(data, period_type):
     """Calculate energy statistics based on the period"""
@@ -499,9 +358,6 @@ def calculate_energy_stats(data, period_type):
         # Safely get VariableConfig
         co2_factor = 0.4  # Default value
         try:
-            # Import here to avoid circular imports
-            from core.db.ups import db
-            
             config, _ = _get_variable_config_row(include_global_fallback=True)
             if config and hasattr(config, 'co2_factor'):
                 co2_factor = float(config.co2_factor)
@@ -553,9 +409,6 @@ def format_realtime_data(latest):
         # Safely get CO2 factor
         co2_factor = 0.4  # Default value
         try:
-            # Import here to avoid circular imports
-            from core.db.ups import db
-            
             config, _ = _get_variable_config_row(include_global_fallback=True)
             if config and hasattr(config, 'co2_factor'):
                 co2_factor = float(config.co2_factor)
@@ -592,7 +445,6 @@ def default_energy_response():
     """Default response in case of errors"""
     nominal_power = 0.0 # Default value
     try:
-        from core.db.ups import db
         config, _ = _get_variable_config_row(include_global_fallback=True)
         if config is None:
             logger.warning("VariableConfig row not found in default_energy_response")
@@ -616,53 +468,14 @@ def default_energy_response():
         'efficiency': {'peak': 0, 'average': 0, 'saved': 0}
     }
 
-def calculate_efficiency(row):
-    """Calculate efficiency for a single reading"""
-    # Implement your logic for efficiency calculation
-    # Example:
-    nominal_power = float(row.ups_realpower_nominal)
-    actual_power = (nominal_power * float(row.ups_load)) / 100
-    # Example formula: efficiency = (actual_power / nominal_power) * 100
-    return round((actual_power / nominal_power) * 100, 1) if nominal_power > 0 else 0
-
-def get_cost_trend(type, start_time, end_time):
-    """Helper function to get cost trend data"""
-    try:
-        UPSDynamicData = get_ups_model()
-        logger.debug(f"get_cost_trend - type: {type}, start_time: {start_time}, end_time: {end_time}")
-        data = UPSDynamicData.query\
-            .filter(
-                UPSDynamicData.timestamp_utc >= start_time,
-                UPSDynamicData.timestamp_utc <= end_time
-            )\
-            .order_by(UPSDynamicData.timestamp_utc.asc())\
-            .all()
-                    
-        cost_trend = []
-        for row in data:
-            if row.ups_realpower_nominal and row.ups_load:
-                power = (float(row.ups_realpower_nominal) * float(row.ups_load)) / 100
-                energy = power / 1000  # Convert to kWh
-                cost = energy * get_energy_rate()
-                cost_trend.append({
-                    'x': row.timestamp_utc.isoformat(),
-                    'y': round(cost, 4)
-                })
-        
-        return cost_trend
-    except Exception as e:
-        logger.error(f"Error calculating cost trend: {str(e)}")
-        return []
 
 def get_energy_rate():
     """Get the energy rate from settings"""
     try:
-        # Safely get the VariableConfig model
-        VariableConfig = None
+        # Check that the VariableConfig model is available
         from core.db.ups import db
         
         if hasattr(db, 'ModelClasses') and hasattr(db.ModelClasses, 'VariableConfig'):
-            VariableConfig = db.ModelClasses.VariableConfig
             logger.debug("Successfully initialized VariableConfig model from db.ModelClasses")
         else:
             logger.error("VariableConfig model not available in db.ModelClasses")
@@ -678,12 +491,10 @@ def get_energy_rate():
 def get_efficiency_factor():
     """Get the efficiency factor from settings"""
     try:
-        # Safely get the VariableConfig model
-        VariableConfig = None
+        # Check that the VariableConfig model is available
         from core.db.ups import db
         
         if hasattr(db, 'ModelClasses') and hasattr(db.ModelClasses, 'VariableConfig'):
-            VariableConfig = db.ModelClasses.VariableConfig
             logger.debug("Successfully initialized VariableConfig model from db.ModelClasses")
         else:
             logger.error("VariableConfig model not available in db.ModelClasses")
@@ -695,145 +506,7 @@ def get_efficiency_factor():
         logger.error(f"Error getting efficiency factor: {str(e)}", exc_info=True)
         return 0.06  # Default fallback
 
-def calculate_period_stats(data):
-    """Calculate statistics for a period of data"""
-    try:
-        logger.debug(f"=== START calculate_period_stats ===")
-        logger.debug(f"Calculating stats for {len(data)} records")
-        
-        total_energy = 0
-        total_cost = 0
-        total_load = 0
-        total_co2 = 0
-        count = 0
-        peak_load = 0
-        avg_load = 0
-        
-        # Safely get the VariableConfig model
-        VariableConfig = None
-        from core.db.ups import db
-        
-        if hasattr(db, 'ModelClasses') and hasattr(db.ModelClasses, 'VariableConfig'):
-            VariableConfig = db.ModelClasses.VariableConfig
-            logger.debug("Successfully initialized VariableConfig model from db.ModelClasses")
-            # Get configurations from the database
-            config, _ = _get_variable_config_row(include_global_fallback=True)
-        else:
-            logger.error("VariableConfig model not available in db.ModelClasses")
-            config = None
-            
-        rate = get_energy_rate()
-        co2_factor = float(config.co2_factor) if config and hasattr(config, 'co2_factor') else 0.4
-        efficiency_factor = get_efficiency_factor()
-        
-        for row in data:
-            if row.ups_realpower_nominal and row.ups_load:
-                count += 1
-                load = float(row.ups_load)
-                power = (float(row.ups_realpower_nominal) * load) / 100
-                
-                # Update the peak load
-                peak_load = max(peak_load, load)
-                total_load += load
-                
-                # Calculate energy in kWh
-                if hasattr(row, 'ups_realpower_hrs'):
-                    energy = power / 1000  # kWh per hour
-                elif hasattr(row, 'ups_realpower_days'):
-                    energy = (power * 24) / 1000  # kWh per day
-                else:
-                    energy = power / 1000  # Default a kWh per hour
-                
-                total_energy += energy
-                total_cost += energy * rate
-                total_co2 += energy * co2_factor
-        
-        # Calculate averages
-        avg_load = total_load / count if count > 0 else 0
-        
-        # Calculate saved energy using the efficiency factor
-        saved_energy = total_energy * efficiency_factor
-        
-        stats = {
-            'totalEnergy': round(total_energy, 2),
-            'totalCost': round(total_cost, 2),
-            'avgLoad': round(avg_load, 1),
-            'co2': round(total_co2, 2),
-            'efficiency': {
-                'peak': round(peak_load, 1),
-                'average': round(avg_load, 1),
-                'saved': round(saved_energy, 2)
-            }
-        }
-        
-        logger.debug(f"Calculated stats: {stats}")
-        return stats
-        
-    except Exception as e:
-        logger.error(f"Error in calculate_period_stats: {str(e)}", exc_info=True)
-        raise 
 
-def get_energy_data_for_period(start_time, end_time):
-    """Helper function to calculate energy data for a period"""
-    try:
-        logger.debug(f"=== START get_energy_data_for_period ===")
-        logger.debug(f"Parameters: start_time={start_time}, end_time={end_time}")
-        
-        UPSDynamicData = get_ups_model()
-        
-        # Calculate the same period in the past for trends
-        period_length = end_time - start_time
-        previous_start = start_time - period_length
-        previous_end = start_time
-        
-        logger.debug(f"Previous period: {previous_start} to {previous_end}")
-        
-        # Query for the current period
-        current_data = UPSDynamicData.query\
-            .filter(
-                UPSDynamicData.timestamp_utc >= start_time,
-                UPSDynamicData.timestamp_utc <= end_time
-            ).all()
-        
-        logger.debug(f"Found {len(current_data)} records for current period")
-            
-        # Query for the previous period
-        previous_data = UPSDynamicData.query\
-            .filter(
-                UPSDynamicData.timestamp_utc >= previous_start,
-                UPSDynamicData.timestamp_utc <= previous_end
-            ).all()
-            
-        logger.debug(f"Found {len(previous_data)} records for previous period")
-        
-        # Calculate statistics for both periods
-        current_stats = calculate_period_stats(current_data)
-        previous_stats = calculate_period_stats(previous_data)
-        
-        logger.debug(f"Current stats: {current_stats}")
-        logger.debug(f"Previous stats: {previous_stats}")
-        
-        # Calculate trends
-        trends = {
-            'energy': calculate_trend(current_stats['totalEnergy'], previous_stats['totalEnergy']),
-            'cost': calculate_trend(current_stats['totalCost'], previous_stats['totalCost']),
-            'load': calculate_trend(current_stats['avgLoad'], previous_stats['avgLoad']),
-            'co2': calculate_trend(current_stats['co2'], previous_stats['co2'])
-        }
-        
-        logger.debug(f"Calculated trends: {trends}")
-        
-        return {**current_stats, 'trends': trends}
-        
-    except Exception as e:
-        logger.error(f"Error in get_energy_data_for_period: {str(e)}", exc_info=True)
-        raise
-
-def ensure_timezone_aware(dt):
-    """Ensure datetime is timezone aware"""
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=current_app.CACHE_TIMEZONE)
-    return dt
 
 def get_single_day_data(date):
     try:
@@ -947,51 +620,6 @@ def get_single_day_data(date):
     except Exception as e:
         logger.error(f"Error in get_single_day_data: {str(e)}", exc_info=True)
         return default_energy_response()
-
-def get_realtime_trend_data(start_time, end_time):
-    """Get real-time data for the chart"""
-    UPSDynamicData = get_ups_model()
-    data = UPSDynamicData.query\
-        .filter(
-            UPSDynamicData.timestamp_utc >= start_time,
-            UPSDynamicData.timestamp_utc <= end_time,
-            UPSDynamicData.ups_realpower.isnot(None)
-        ).order_by(UPSDynamicData.timestamp_utc.asc()).all()
-        
-    return format_trend_data(data, 'realtime')
-
-def get_hourly_trend_data(start_time, end_time):
-    """Get hourly data for the chart"""
-    UPSDynamicData = get_ups_model()
-    data = UPSDynamicData.query\
-        .filter(
-            UPSDynamicData.timestamp_utc >= start_time,
-            UPSDynamicData.timestamp_utc <= end_time,
-            UPSDynamicData.ups_realpower_hrs.isnot(None)
-        ).order_by(UPSDynamicData.timestamp_utc.asc()).all()
-        
-    return format_trend_data(data, 'hrs')
-
-def format_trend_data(data, period_type):
-    """Format data for the chart"""
-    series = []
-    rate = get_energy_rate()
-    
-    for row in data:
-        timestamp = int(row.timestamp_utc.timestamp() * 1000)  # Timestamp in milliseconds
-        
-        if period_type == 'realtime':
-            power = float(row.ups_realpower or 0)
-        elif period_type == 'hrs':
-            power = float(row.ups_realpower_hrs or 0)
-        else:
-            power = float(row.ups_realpower_days or 0)
-            
-        cost = (power * rate) / 1000  # Convert to kWh and calculate the cost
-        
-        series.append([timestamp, round(cost, 2)])
-        
-    return series
 
 def format_cost_series(data, energy_type='realtime'):
     """Format energy data for the cost chart"""

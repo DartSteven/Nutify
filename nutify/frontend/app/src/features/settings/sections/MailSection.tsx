@@ -6,6 +6,7 @@
 
 import { useMemo } from 'react'
 
+import { confirmAction } from '../../../i18n/translate'
 import { MailConfigPanel } from './mail/MailConfigPanel'
 import { MailNotificationsPanel } from './mail/MailNotificationsPanel'
 import { MailReportSchedulerPanel } from './mail/MailReportSchedulerPanel'
@@ -177,7 +178,7 @@ export function MailSection({
             onTestSchedule={handleTestSchedule}
             onEditSchedule={handleEditSchedule}
             onDeleteSchedule={(scheduleId) => {
-              if (window.confirm('Are you sure you want to delete this schedule?')) {
+              if (confirmAction('Are you sure you want to delete this schedule?')) {
                 deleteScheduleMutation.mutate(scheduleId)
               }
             }}

@@ -4,6 +4,8 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
+import { STATUS_EVENTS } from '../../../../lib/upsStatusEvents'
+
 export type NotificationEventMeta = {
   eventType: string
   inputIdSuffix: string
@@ -65,7 +67,7 @@ export const LEGACY_NOTIFICATION_EVENTS: NotificationEventMeta[] = [
   {
     eventType: 'NOCOMM',
     inputIdSuffix: 'nocomm',
-    iconClass: 'fa-wifi-slash',
+    iconClass: 'fa-plug-circle-xmark',
     title: 'No Communication',
     description: 'Notify when UPS is not reachable',
   },
@@ -76,4 +78,11 @@ export const LEGACY_NOTIFICATION_EVENTS: NotificationEventMeta[] = [
     title: 'Parent Process Lost',
     description: 'Notify when parent process is lost',
   },
+  ...STATUS_EVENTS.map((event) => ({
+    eventType: event.code,
+    inputIdSuffix: event.code.toLowerCase(),
+    iconClass: event.icon,
+    title: event.label,
+    description: event.description,
+  })),
 ]

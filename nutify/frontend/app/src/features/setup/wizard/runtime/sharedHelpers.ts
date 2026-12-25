@@ -102,6 +102,11 @@ export function registerSharedHelpers(ctx) {
     return defaultTimezones
   }
 
+  ctx.actions.getPreferredTimezone = function getPreferredTimezone() {
+    const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return ctx.actions.getSupportedTimezoneValues().includes(browserTimezone) ? browserTimezone : 'UTC'
+  }
+
   ctx.actions.populateSetupTimezones = function populateSetupTimezones() {
     const timezoneSelects = document.querySelectorAll('.setup-timezone-select')
     if (!timezoneSelects || timezoneSelects.length === 0) {
@@ -109,17 +114,11 @@ export function registerSharedHelpers(ctx) {
     }
 
     const availableTimezones = ctx.actions.getSupportedTimezoneValues()
-    const browserTimezone = ctx.actions.normalizeSetupTimezone(
-      Intl.DateTimeFormat().resolvedOptions().timeZone,
-      'UTC',
-    )
-    const preferredTimezone = availableTimezones.includes(browserTimezone) ? browserTimezone : 'UTC'
+    const preferredTimezone = ctx.actions.getPreferredTimezone()
 
     timezoneSelects.forEach((select) => {
-      const currentValue = ctx.actions.normalizeSetupTimezone(
-        String(select.value || select.dataset.defaultValue || preferredTimezone || 'UTC'),
-        preferredTimezone,
-      )
+      // The page starts with a lone UTC option, which is no choice of the user.
+      const currentValue = select.options.length > 1 ? select.value : preferredTimezone
 
       select.innerHTML = ''
       availableTimezones.forEach((timezoneValue) => {

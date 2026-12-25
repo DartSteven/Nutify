@@ -2,7 +2,7 @@
 
 import hmac
 
-from flask import current_app, jsonify, request
+from flask import jsonify, request
 from ..logger import web_logger as logger
 from ..upsmon import handle_nut_event, get_events_table, acknowledge_event, get_event_history
 from ..db.ups import data_lock, db
@@ -30,7 +30,6 @@ def register_api_routes(app):
     
     # Import UPSEvent inside function to avoid circular imports
     from ..db.ups import UPSEvent
-    from ..db.model_classes import ModelClasses
     
     # Helper function to ensure UPSEvent is initialized
     def _ensure_event_model():

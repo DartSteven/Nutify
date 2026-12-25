@@ -209,7 +209,7 @@
   min-height: 150px;
   margin: 0 0 1.15rem;
   padding: 1.8rem 2rem;
-  overflow: hidden;
+  z-index: 3;
   align-items: flex-end;
   justify-content: space-between;
   gap: 1.5rem;
@@ -220,26 +220,31 @@
   box-shadow: var(--nx-shadow);
 }
 
+/* Rings are painted as gradients inside the header, so it needs no overflow clipping */
 :root[data-ui-skin="next"] .page_header::after,
 :root[data-ui-skin="next"] .page-header-orbit {
   position: absolute;
-  right: -28px;
-  bottom: -102px;
-  width: 270px;
-  height: 270px;
+  inset: 0;
   content: "";
   pointer-events: none;
-  border: 1px solid var(--nx-hero-ring);
-  border-radius: 50%;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle at calc(100% - 107px) calc(100% - 33px),
+    transparent 134px,
+    var(--nx-hero-ring) 135px,
+    transparent 136px
+  );
 }
 
 :root[data-ui-skin="next"] .page-header-orbit {
-  right: 18px;
-  bottom: -122px;
-  width: 220px;
-  height: 220px;
   opacity: 0.48;
-  box-shadow: 0 0 0 30px var(--nx-hero-ring-soft);
+  background: radial-gradient(
+    circle at calc(100% - 128px) calc(100% + 12px),
+    transparent 109px,
+    var(--nx-hero-ring) 110px,
+    var(--nx-hero-ring-soft) 111px 140px,
+    transparent 141px
+  );
 }
 
 :root[data-ui-skin="next"] .page_title,

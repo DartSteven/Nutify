@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { confirmAction } from '../../../../i18n/translate'
 import {
   createReportSchedule,
   deleteReportSchedule,
@@ -325,7 +326,7 @@ export function useMailSectionController() {
     }
   }
   const handleDeleteConfig = async (configId: number) => {
-    if (!window.confirm('Are you sure you want to delete this email configuration?')) {
+    if (!confirmAction('Are you sure you want to delete this email configuration?')) {
       return
     }
     try {

@@ -3,12 +3,10 @@ Database integrity check module.
 This module verifies database tables integrity using ORM models.
 """
 
-import logging
-import os
 import time
 import sqlite3
-from sqlalchemy import inspect, MetaData, Table, text
-from sqlalchemy.exc import SQLAlchemyError, OperationalError, ProgrammingError
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import OperationalError, ProgrammingError
 import traceback
 
 from core.logger import database_logger as logger
@@ -193,7 +191,7 @@ def check_database_integrity(db):
                             # drop and recreate related tables due to dependency (ups_report_schedules and ups_opt_notification)
                             related_tables_to_reset = []
                             if table_name == 'ups_opt_mail_config':
-                                logger.warning(f"⚠️ Mail config encryption issues detected. Will also drop related tables for data consistency")
+                                logger.warning("⚠️ Mail config encryption issues detected. Will also drop related tables for data consistency")
                                 related_tables_to_reset = ['ups_report_schedules', 'ups_opt_notification']
                                 
                                 # Drop related tables first

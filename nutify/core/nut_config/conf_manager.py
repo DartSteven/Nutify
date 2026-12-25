@@ -78,7 +78,7 @@ class NUTConfManager:
             
             # Replace variables in the template
             for key, value in variables.items():
-                placeholder = f"{{{{%s}}}}" % key
+                placeholder = '{{%s}}' % key
                 if placeholder in content:
                     current_app.logger.debug(f"Replacing {placeholder} with {value}")
                     content = content.replace(placeholder, str(value))

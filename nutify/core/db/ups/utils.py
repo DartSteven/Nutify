@@ -3,17 +3,12 @@ UPS Utility Functions Module.
 This module provides utility functions for UPS operations.
 """
 
-import logging
-import subprocess
 import threading
 import pytz
-from datetime import datetime
 from flask import current_app
 
 from core.settings import UPSC_BIN
 from core.logger import database_logger as logger
-# Import nut_parser for configuration file access
-from core.db.nut_parser import get_ups_connection_params, get_nut_configuration
 
 # UPS Configuration class (singleton)
 # NOTE: We use a singleton pattern here to ensure that UPS configuration remains
@@ -217,25 +212,24 @@ def local_to_utc(local_dt):
     # Convert to UTC
     return local_dt.astimezone(pytz.UTC)
 
-def get_supported_value(data, field, default='N/A'):
-    """
-    Get a value from the UPS data with missing value handling
-    
-    Args:
-        data: Object containing the UPS data
-        field: Name of the field to retrieve
-        default: Default value if the field doesn't exist
-    
-    Returns:
-        The value of the field or the default value
-    """
-    try:
-        value = getattr(data, field, None)
-        if value is not None and value != '':
-            return value
-        return default
-    except AttributeError:
-        return default
+
+# UPS units tolerate short overloads; readings above this multiple of the
+# rating reported by the device itself are transport or driver errors.
+_MAX_POWER_RATING_RATIO = 2.0
+
+
+def _exceeds_device_rating(watts, data):
+    """Return True when real power is impossible for the rating the UPS reports."""
+    ratings = []
+    for key in ('ups.power.nominal', 'ups_power_nominal', 'ups.realpower.nominal', 'ups_realpower_nominal'):
+        try:
+            rating = float(data.get(key))
+        except (TypeError, ValueError):
+            continue
+        if rating > 0:
+            ratings.append(rating)
+    return bool(ratings) and watts > max(ratings) * _MAX_POWER_RATING_RATIO
+
 
 def calculate_realpower(data, target_id=None):
     """
@@ -249,7 +243,8 @@ def calculate_realpower(data, target_id=None):
     Cases handled:
     1. Key doesn't exist (ups.realpower or ups_realpower) -> Calculate value
     2. Key exists but value is 0 -> Calculate value
-    3. Key exists with non-zero value -> Keep existing value
+    3. Key exists with a plausible non-zero value -> Keep existing value
+    4. Value is impossible for the rating reported by the UPS -> Calculate value
     
     Args:
         data: Dictionary containing UPS data
@@ -269,8 +264,15 @@ def calculate_realpower(data, target_id=None):
 
         if current_value is not None:
             try:
-                if float(current_value) > 0:
-                    return data
+                reported_watts = float(current_value)
+                if reported_watts > 0:
+                    if not _exceeds_device_rating(reported_watts, data):
+                        return data
+                    logger.warning(
+                        "Discarding implausible ups.realpower reading %sW (target_id=%s)",
+                        current_value,
+                        target_id,
+                    )
             except (TypeError, ValueError):
                 pass
 
@@ -326,4 +328,4 @@ def calculate_realpower(data, target_id=None):
     except Exception as e:
         logger.error(f"Error calculating realpower: {str(e)}", exc_info=True)
     
-    return data 
+    return data

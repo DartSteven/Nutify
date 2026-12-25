@@ -10,6 +10,7 @@ import { getBootstrap } from '../lib/api/bootstrap'
 import { useAppStore } from '../store/appStore'
 import { AppProviders } from './providers/AppProviders'
 import { AppRouter } from './router/AppRouter'
+import { setDisplayTimezone } from '../lib/utils/displayTimezone'
 
 export function App() {
   const [loading, setLoading] = useState(true)
@@ -25,6 +26,7 @@ export function App() {
           return
         }
 
+        setDisplayTimezone(payload.timezone || 'UTC')
         setBootstrap(payload)
         setLoading(false)
       })
@@ -51,8 +53,8 @@ export function App() {
     return (
       <div className="loading-screen">
         <div>
-          <p className="text-xl font-semibold">Bootstrap failed</p>
-          <p className="mt-2 text-sm text-slate-400">{error}</p>
+          <h1>Nutify could not start</h1>
+          <p>{error}</p>
         </div>
       </div>
     )

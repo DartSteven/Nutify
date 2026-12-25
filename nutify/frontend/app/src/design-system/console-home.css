@@ -1,0 +1,392 @@
+/* Home page of the console skin. */
+.console_home {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--nx-ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.console_home p,
+.console_home h1,
+.console_home h2,
+.console_home ul,
+.console_home figure {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.console_home a:not(.cs-health a) {
+  color: var(--nx-teal-bright);
+  font-weight: 600;
+}
+
+.cs-home-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  border-bottom: 1px solid var(--nx-line);
+}
+
+.cs-tabs {
+  display: flex;
+  margin-right: auto;
+}
+
+.cs-tabs button {
+  padding: 8px 14px 10px;
+  color: var(--nx-muted);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+}
+
+.cs-tabs button[aria-pressed="true"] {
+  color: var(--nx-ink);
+  border-bottom-color: var(--cs-green);
+}
+
+.cs-note {
+  color: var(--nx-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.cs-empty {
+  display: grid;
+  min-height: 110px;
+  flex-grow: 1;
+  place-items: center;
+  color: var(--nx-muted);
+  text-align: center;
+}
+
+.cs-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  gap: 14px;
+}
+
+.cs-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border: 1px solid var(--nx-line);
+  border-radius: 10px;
+  background: var(--nx-surface);
+}
+
+.cs-card > header {
+  display: flex;
+  padding: 11px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--nx-line);
+}
+
+.cs-card h2 {
+  color: var(--nx-ink);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.cs-card.is-label h2 {
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cs-card > header > a,
+.cs-card > header > .cs-legend {
+  margin-left: auto;
+}
+
+.cs-card-body {
+  display: flex;
+  min-width: 0;
+  padding: 14px 16px;
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 12px;
+}
+
+.cs-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 10px;
+}
+
+.cs-tile {
+  display: grid;
+  min-width: 0;
+  padding: 11px 13px;
+  gap: 4px;
+  border: 1px solid var(--nx-line);
+  border-radius: 8px;
+}
+
+.cs-tile.is-filled {
+  background: var(--cs-tile);
+}
+
+.cs-tile > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: 10px;
+}
+
+.cs-tile strong {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.cs-light {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.cs-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.cs-health {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 8px;
+}
+
+.cs-health a {
+  display: grid;
+  padding: 9px 12px;
+  grid-template-columns: 10px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: var(--nx-ink);
+  text-decoration: none;
+  border: 1px solid var(--nx-line);
+  border-radius: 7px;
+}
+
+.cs-health a:hover {
+  border-color: var(--nx-cyan);
+}
+
+.cs-health .cs-note {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.cs-foot {
+  margin-top: auto;
+  font-size: 12px;
+}
+
+.cs-cost {
+  display: flex;
+  align-items: center;
+  flex-grow: 1;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.cs-cost ul {
+  display: grid;
+  flex: 1 1 170px;
+  gap: 10px;
+}
+
+.cs-cost li {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.cs-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+}
+
+.cs-facts > div {
+  display: grid;
+  padding: 7px 10px;
+  border: 1px solid var(--nx-line);
+  border-radius: 6px;
+}
+
+.cs-events li {
+  display: grid;
+  padding: 8px 0;
+  grid-template-columns: 10px 92px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--nx-line);
+}
+
+.cs-headline h1 {
+  color: var(--nx-ink);
+  font-size: clamp(23px, 2.4vw, 32px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.cs-headline p {
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.cs-status {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.cs-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cs-column:first-child > .cs-card:last-child {
+  flex-grow: 1;
+}
+
+.cs-level {
+  display: grid;
+  gap: 5px;
+}
+
+.cs-level > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cs-level-track {
+  overflow: hidden;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--cs-track);
+}
+
+.cs-level-track span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+}
+
+.cs-badge {
+  padding: 3px 12px;
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 650;
+  border: 1px solid;
+  border-radius: 99px;
+}
+
+.cs-now-values {
+  display: grid;
+  margin-top: auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+}
+
+.cs-now-values > div {
+  display: grid;
+}
+
+.cs-now-values strong {
+  font-size: 19px;
+}
+
+.cs-big strong {
+  font-size: 34px;
+  line-height: 1;
+}
+
+.cs-compare,
+.cs-compare-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 76px 76px;
+  align-items: center;
+  gap: 12px 10px;
+}
+
+.cs-compare-row {
+  grid-column: 1 / -1;
+}
+
+.cs-compare > .cs-note,
+.cs-compare-row > :nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cs-compare-row > :last-child {
+  color: var(--nx-muted);
+}
+
+.cs-compare-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.cs-compare-bars > span {
+  display: flex;
+  overflow: hidden;
+  height: 13px;
+  border-radius: 0 7px 7px 0;
+  background: var(--cs-track);
+}
+
+.cs-compare-bars > span:first-child {
+  justify-content: flex-end;
+  border-radius: 7px 0 0 7px;
+}
+
+@media (min-width: 1100px) {
+  .cs-row.is-uneven {
+    grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  }
+}
+
+@media (max-width: 960px) {
+  .cs-status {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .cs-tile > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .cs-tile strong {
+    font-size: 19px;
+  }
+
+  .cs-sparkline {
+    justify-self: start;
+  }
+}

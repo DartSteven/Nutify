@@ -44,6 +44,20 @@ def clear_active_target() -> None:
     session.pop(ACTIVE_TARGET_SESSION_KEY, None)
 
 
+def _primary_target_id(targets_map: Dict[int, Dict[str, object]]) -> Optional[int]:
+    if not targets_map:
+        return None
+    return next(
+        (target_id for target_id, item in targets_map.items() if bool(item.get("is_primary"))),
+        next(iter(targets_map)),
+    )
+
+
+def get_primary_target_id() -> Optional[int]:
+    """Return the primary enabled target, or the first enabled one. Works outside a request."""
+    return _primary_target_id(_enabled_targets_by_id())
+
+
 def resolve_active_target_id(
     request_override: bool = True,
     fallback_to_primary: bool = True,
@@ -81,11 +95,7 @@ def resolve_active_target_id(
     if not fallback_to_primary:
         return None
 
-    primary = next(
-        (item for item in targets_map.values() if bool(item.get("is_primary"))),
-        None,
-    )
-    fallback = int(primary["id"]) if primary else int(next(iter(targets_map.keys())))
+    fallback = _primary_target_id(targets_map)
     session[ACTIVE_TARGET_SESSION_KEY] = fallback
     return fallback
 

@@ -169,16 +169,10 @@ def register_scheduler_routes(app):
                         f"🕒 Converted time from target timezone {hour:02d}:{minute:02d} to UTC {time_str} for database storage"
                     )
                     
-                    # Split for cron expression
-                    hour, minute = time_str.split(':')
                 except Exception as e:
                     scheduler_logger.error(f"⚠️ Error converting time to UTC: {str(e)}. Using original time.")
-                    # Split time in safety if conversion fails
-                    hour, minute = time_str.split(':')
                 
-                # Convert to cron expression
                 days_str = ','.join(str(d) for d in data.get('days', [])) or '*'
-                cron_expr = f"{minute} {hour} * * {days_str}"
 
                 # Process reports to ensure no duplicates when creating a new schedule
                 if 'reports' in data:
@@ -545,7 +539,7 @@ def register_scheduler_routes(app):
             
             # Check if this exact request was processed recently (5 seconds)
             if _last_test_request_hash == request_hash and current_time - _last_test_request_time < 5:
-                scheduler_logger.warning(f"Identical test request detected within 5 seconds. Preventing duplicate.")
+                scheduler_logger.warning("Identical test request detected within 5 seconds. Preventing duplicate.")
                 return jsonify({
                     'success': True,
                     'message': 'Request already processed. Please wait a moment before trying again.'

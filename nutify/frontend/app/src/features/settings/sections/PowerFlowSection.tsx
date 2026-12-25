@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getVariableConfig, saveVariableConfig } from '../../../lib/api/settings'
 import { getAllUpsData } from '../../../lib/api/ups'
 import { useAppStore } from '../../../store/appStore'
+import { TariffSection } from './TariffSection'
 
 type AlertState = {
   tone: 'success' | 'danger'
@@ -55,7 +56,7 @@ const CURRENCY_ICON_MAP: Record<string, string> = {
   BRL: 'fa-money-bill',
   RUB: 'fa-ruble-sign',
   KRW: 'fa-won-sign',
-  PLN: 'fa-zloty-sign',
+  PLN: 'fa-money-bill',
 }
 
 const CURRENCY_SYMBOL_MAP: Record<string, string> = {
@@ -181,6 +182,7 @@ function extractLiveNominalPower(payload: Record<string, unknown> | undefined): 
 export function PowerFlowSection() {
   const queryClient = useQueryClient()
   const monitoringProfile = useAppStore((state) => state.bootstrap?.monitoring.monitoring_profile ?? 'single')
+  const isAdmin = useAppStore((state) => Boolean(state.bootstrap?.settings?.is_admin))
   const activeTargetId = useAppStore((state) => state.activeTargetId)
   const targets = useAppStore((state) => state.targets)
 
@@ -279,6 +281,7 @@ export function PowerFlowSection() {
     onSuccess: async () => {
       setAlert({ tone: 'success', text: 'PowerFlow settings saved successfully.' })
       await queryClient.invalidateQueries({ queryKey: ['settings', 'variables', resolvedTargetId] })
+      await queryClient.invalidateQueries({ queryKey: ['energy'] })
     },
     onError: (error: unknown) => {
       const text = error instanceof Error ? error.message : 'Unable to save PowerFlow settings'
@@ -299,6 +302,7 @@ export function PowerFlowSection() {
   const currencySymbol = CURRENCY_SYMBOL_MAP[currency] || currency
 
   return (
+    <>
     <div className="combined_card">
       <div className="card_header">
         <div className="notification_header">
@@ -380,7 +384,7 @@ export function PowerFlowSection() {
                       name="kwh_cost"
                       value={kwhCost}
                       onChange={(event) => setKwhCost(event.target.value)}
-                      step="0.001"
+                      step="any"
                       min="0"
                       required
                     />
@@ -402,7 +406,7 @@ export function PowerFlowSection() {
                       name="co2_factor"
                       value={co2Factor}
                       onChange={(event) => setCo2Factor(event.target.value)}
-                      step="0.001"
+                      step="any"
                       min="0"
                       required
                     />
@@ -472,5 +476,7 @@ export function PowerFlowSection() {
         </div>
       </form>
     </div>
+    {isAdmin && hasScopedTarget ? <TariffSection targetId={resolvedTargetId} /> : null}
+    </>
   )
 }

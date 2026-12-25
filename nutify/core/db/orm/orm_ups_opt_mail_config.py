@@ -10,7 +10,6 @@ import base64
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 import pytz
-from flask import current_app
 
 # These will be set during initialization
 db = None
@@ -55,7 +54,6 @@ def get_encryption_key():
             logger.debug("Falling back to global SECRET_KEY")
     
     # Fall back to global SECRET_KEY
-    global SECRET_KEY
     if not SECRET_KEY:
         # Raise an error as we require a secret key for encryption
         if logger:
@@ -98,7 +96,7 @@ class MailConfig:
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        logger.debug(f"📅 Creating MailConfig")
+        logger.debug("📅 Creating MailConfig")
         logger.debug(f"📅 Created at will use UTC: {datetime.now(pytz.UTC)}")
 
     @property

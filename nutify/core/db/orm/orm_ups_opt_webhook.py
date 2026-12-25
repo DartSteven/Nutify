@@ -6,7 +6,6 @@ This module defines the SQLAlchemy ORM model for the ups_opt_webhook table.
 from datetime import datetime
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, LargeBinary, Text
 import pytz
-from flask import current_app
 from cryptography.fernet import Fernet
 import base64
 from cryptography.hazmat.primitives import hashes
@@ -54,7 +53,6 @@ def get_encryption_key():
             logger.debug("Falling back to global SECRET_KEY")
     
     # Fall back to global SECRET_KEY
-    global SECRET_KEY
     if not SECRET_KEY:
         # Raise an error as we require a secret key for encryption
         if logger:

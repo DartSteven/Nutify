@@ -7,9 +7,9 @@ variables and functions for UPS connection parameters.
 
 import os
 import re
-import logging
+import shlex
 import threading
-from typing import Tuple, Dict, Optional, Any, List
+from typing import Tuple, Dict, Any, List
 
 from core.settings import (
     NUT_CONF_PATH, UPS_CONF_PATH, UPSD_CONF_PATH, 
@@ -130,43 +130,44 @@ def get_upsd_users() -> Dict[str, Dict[str, Any]]:
             return users
             
         with open(UPSD_USERS_PATH, 'r') as f:
-            content = f.read()
-            
-        # Extract user blocks
-        user_blocks = re.findall(r'\[(.*?)\](.*?)(?=\[|$)', content, re.DOTALL)
-        
-        for username, config_block in user_blocks:
-            username = username.strip()
-            users[username] = {
-                'password': None,
-                'is_admin': False,
-                'is_monitor': False
-            }
-            
-            # Extract password
-            password_match = re.search(r'password\s*=\s*"([^"]*)"', config_block)
-            if password_match:
-                users[username]['password'] = password_match.group(1)
-                
-            # Check if admin user (has SET action)
-            if re.search(r'actions\s*=.*?SET', config_block):
-                users[username]['is_admin'] = True
-                
-            # Check if monitor user (has upsmon)
-            if re.search(r'upsmon', config_block):
-                users[username]['is_monitor'] = True
-                
-            # Determine role (master/slave)
-            master_match = re.search(r'upsmon.*?=\s*master', config_block)
-            if master_match:
-                users[username]['role'] = 'master'
-            else:
-                slave_match = re.search(r'upsmon.*?=\s*slave', config_block)
-                if slave_match:
-                    users[username]['role'] = 'slave'
-                else:
-                    users[username]['role'] = None
-                    
+            lines = f.readlines()
+
+        current = None
+        for line in lines:
+            section = re.match(r'\s*\[([^\]]+)\]', line)
+            if section:
+                current = {
+                    'password': None,
+                    'is_admin': False,
+                    'is_monitor': False,
+                    'role': None
+                }
+                users[section.group(1).strip()] = current
+                continue
+            if current is None:
+                continue
+
+            # NUT accepts "key = value" with or without quotes around the value
+            try:
+                words = shlex.split(line.replace('=', ' = ', 1), comments=True)
+            except ValueError:
+                logger.warning("Ignoring malformed line in upsd.users")
+                continue
+            if not words:
+                continue
+            key, values = words[0].lower(), [word for word in words[1:] if word != '=']
+
+            if key == 'password' and values:
+                current['password'] = values[0]
+            elif key == 'actions' and 'SET' in {value.upper() for value in values}:
+                current['is_admin'] = True
+            elif key == 'upsmon':
+                current['is_monitor'] = True
+                if values and values[-1].lower() in {'master', 'primary'}:
+                    current['role'] = 'master'
+                elif values and values[-1].lower() in {'slave', 'secondary'}:
+                    current['role'] = 'slave'
+
         return users
     except Exception as e:
         logger.error(f"Error reading upsd.users: {str(e)}")
@@ -273,11 +274,10 @@ def get_ups_connection_params():
         dict: Dictionary with 'name' and 'host' keys if successful, otherwise an empty dict
               Example: {'name': 'ups', 'host': '192.168.1.100'}
     """
-    global ups_name, ups_host
     logger.debug("🔍 DEBUG - Parsing UPS connection parameters from NUT files")
     
     # Log all NUT configuration files paths
-    logger.debug(f"🔍 DEBUG - NUT configuration files paths:")
+    logger.debug("🔍 DEBUG - NUT configuration files paths:")
     logger.debug(f"🔍 DEBUG - nut.conf: {NUT_CONF_PATH} (exists: {os.path.exists(NUT_CONF_PATH)})")
     logger.debug(f"🔍 DEBUG - ups.conf: {UPS_CONF_PATH} (exists: {os.path.exists(UPS_CONF_PATH)})")
     logger.debug(f"🔍 DEBUG - upsd.conf: {UPSD_CONF_PATH} (exists: {os.path.exists(UPSD_CONF_PATH)})")
@@ -311,7 +311,7 @@ def get_nut_configuration() -> Dict[str, Any]:
     mode = nut_mode or "unknown"
     required_files_exist, missing_files = check_required_files(mode)
     services_to_start = get_services_to_start(mode)
-    mode_description = NUT_MODE_DETAILS.get(mode, {}).get('description', 'Modalità sconosciuta')
+    mode_description = NUT_MODE_DETAILS.get(mode, {}).get('description', 'Unknown mode')
     
     return {
         # Basic configuration
@@ -332,15 +332,6 @@ def get_nut_configuration() -> Dict[str, Any]:
         # Configuration status
         'is_configured': bool(mode != 'unknown' and required_files_exist and ups_name and ups_host)
     }
-
-def get_nut_mode_details() -> Dict[str, Dict[str, Any]]:
-    """
-    Get details for all NUT operating modes
-    
-    Returns:
-        dict: Dictionary with details for each mode
-    """
-    return NUT_MODE_DETAILS
 
 # Initialize configuration when module is loaded
 refresh_config() 

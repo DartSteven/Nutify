@@ -9,7 +9,6 @@ from .socket_manager import socketio
 from ..db.ups import db, data_lock
 from ..logger import socket_logger as logger
 from ..auth import is_auth_disabled
-import json
 from datetime import datetime
 logger.info("🌐 Initializing socket_events")
 
@@ -86,7 +85,7 @@ def emit_command_stats():
             
     except Exception as e:
         logger.error(f"Error in the emission of the statistics: {str(e)}")
-        logger.error(f"Error details:", exc_info=True)
+        logger.error("Error details:", exc_info=True)
 
 def emit_command_logs():
     """Emits the recent command logs"""
@@ -118,7 +117,7 @@ def emit_command_logs():
             
     except Exception as e:
         logger.error(f"Error in the emission of the logs: {str(e)}")
-        logger.error(f"Error details:", exc_info=True)
+        logger.error("Error details:", exc_info=True)
 
 def notify_command_executed(command, success, output):
     """

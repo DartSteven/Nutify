@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { confirmAction } from '../../../i18n/translate'
 import {
   deleteOidcAdminConfig,
   discoverOidcProvider,
@@ -11,6 +12,7 @@ import {
 } from '../../../lib/api/settingsAuthentication'
 import type { OidcAdminConfig, OidcConfigPayload } from '../../../lib/api/settingsAuthentication'
 import { OidcConfigurationForm } from './authentication/OidcConfigurationForm'
+import { ProxyAuthPanel } from './authentication/ProxyAuthPanel'
 import './authentication/authentication.css'
 
 const QUERY_KEY = ['settings', 'authentication', 'oidc'] as const
@@ -135,10 +137,12 @@ export function AuthenticationSection() {
           }}
           onEnable={(enabled) => run(enabled ? 'Single Sign-On enabled.' : 'Single Sign-On disabled. Local login remains available.', () => setOidcEnabled(enabled))}
           onDelete={() => {
-            if (window.confirm('Delete the saved Single Sign-On configuration? Local login will remain available.')) run('Single Sign-On configuration deleted.', deleteOidcAdminConfig)
+            if (confirmAction('Delete the saved Single Sign-On configuration? Local login will remain available.')) run('Single Sign-On configuration deleted.', deleteOidcAdminConfig)
           }}
         />
       )}
+
+      <ProxyAuthPanel />
     </div>
   )
 }

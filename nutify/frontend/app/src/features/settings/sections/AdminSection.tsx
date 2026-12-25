@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { confirmAction } from '../../../i18n/translate'
 import {
   changeOwnPassword,
   changeOwnUsername,
@@ -175,7 +176,7 @@ export function AdminSection() {
 
   const handleDeleteUser = async (user: (typeof users)[number]) => {
     if (user.id === 1 || user.id === Number(currentUser?.id)) return
-    if (!window.confirm(`Are you sure you want to delete user "${user.username}"?`)) return
+    if (!confirmAction(`Are you sure you want to delete user "${user.username}"?`)) return
     await withBusy(`delete:${user.id}`, async () => {
       try {
         await deleteAdminUser(user.id)

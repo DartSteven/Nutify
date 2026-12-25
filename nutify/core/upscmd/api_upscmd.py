@@ -10,6 +10,7 @@ from core.multi_nut.target_scope import apply_target_scope, resolve_settings_tar
 
 # Import functions from upscmd module
 from .upscmd import (
+    CommandValidationError,
     get_ups_commands,
     execute_command,
     get_command_stats,
@@ -36,7 +37,7 @@ def register_api_routes(app):
     def get_ups_commands_api():
         """Returns the list of available commands for the UPS"""
         try:
-            commands = get_ups_commands()
+            commands = get_ups_commands(target_id=_resolve_target_scope_id())
             return jsonify({
                 'success': True,
                 'commands': commands
@@ -61,11 +62,20 @@ def register_api_routes(app):
                 }), 400
 
             scoped_target_id = _resolve_target_scope_id(payload)
-            success, output = execute_command(command, target_id=scoped_target_id)
+            success, output = execute_command(
+                command,
+                target_id=scoped_target_id,
+                extra=payload.get('extra'),
+            )
             return jsonify({
                 'success': success,
                 'output': output
             })
+        except CommandValidationError as e:
+            return jsonify({
+                'success': False,
+                'error': str(e)
+            }), 400
         except Exception as e:
             logger.error(f"Error executing UPS command: {str(e)}")
             return jsonify({
