@@ -6,6 +6,7 @@ import logging
 import requests
 
 from core.logger import system_logger
+from core.notifications import outbox
 from core.notifications import (
     build_notification_card,
     fill_missing_target_metrics,
@@ -151,16 +152,25 @@ class TelegramNotifier:
             _message_preview(payload_text),
         )
 
+        return self._post(event_type, self._api_url(), json=payload, timeout=10)
+
+    def _post(self, event_type, url, **kwargs):
         try:
-            response = requests.post(self._api_url(), json=payload, timeout=10)
-            data = response.json() if response.content else {}
-            if response.status_code == 200 and bool(data.get('ok')):
+            response = requests.post(url, **kwargs)
+            try:
+                data = response.json() if response.content else {}
+            except ValueError:
+                data = {}
+            if response.status_code == 200 and isinstance(data, dict) and data.get('ok'):
                 logger.info("Telegram notification sent successfully for event %s", event_type or 'TEST')
                 return {"success": True, "message": "Notification sent successfully"}
             description = data.get('description') if isinstance(data, dict) else None
             error_text = description or response.text or f"HTTP {response.status_code}"
             logger.error("Telegram notification failed: %s", error_text)
-            return {"success": False, "message": error_text}
+            return _failure(response, data, error_text)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            return {"success": False, "message": type(exc).__name__,
+                    "retryable": not isinstance(exc, requests.exceptions.SSLError)}
         except Exception as exc:
             error_text = self._redact(exc)
             logger.error("Error sending Telegram notification: %s", error_text)
@@ -201,20 +211,7 @@ class TelegramNotifier:
             len(image_bytes),
         )
 
-        try:
-            response = requests.post(self._photo_api_url(), data=payload, files=files, timeout=20)
-            data = response.json() if response.content else {}
-            if response.status_code == 200 and bool(data.get("ok")):
-                logger.info("Telegram photo notification sent successfully for event %s", event_type or "TEST")
-                return {"success": True, "message": "Notification sent successfully"}
-            description = data.get("description") if isinstance(data, dict) else None
-            error_text = description or response.text or f"HTTP {response.status_code}"
-            logger.error("Telegram photo notification failed: %s", error_text)
-            return {"success": False, "message": error_text}
-        except Exception as exc:
-            error_text = self._redact(exc)
-            logger.error("Error sending Telegram photo notification: %s", error_text)
-            return {"success": False, "message": error_text}
+        return self._post(event_type, self._photo_api_url(), data=payload, files=files, timeout=20)
 
 
 def _get_server_name():
@@ -293,6 +290,49 @@ def test_notification(config, event_type=None):
         return {"success": False, "message": str(exc)}
 
 
+def _failure(response, data, message):
+    failure = outbox.http_failure(response)
+    if response.status_code == 429 and isinstance(data, dict):
+        delay = (data.get('parameters') or {}).get('retry_after')
+        if isinstance(delay, int):
+            failure['retry_after'] = max(failure['retry_after'], min(delay, outbox.MAX_AGE))
+    return {'success': False, 'message': message, **failure}
+
+
+def _route(notifier):
+    return outbox.route(notifier.config.get('id'), notifier.chat_id)
+
+
+def send_event(notifier, target, title, message, event, mode=None, image=None, caption=''):
+    prepend = not (mode and notifier.render_mode == 'graphic')
+
+    def send():
+        if image:
+            return notifier.send_photo_notification(image, caption, event)
+        return notifier.send_notification(title, message, event, parse_mode_override=mode,
+                                          prepend_title=prepend)
+
+    return outbox.deliver(
+        'telegram', _route(notifier), target, event,
+        {'title': title, 'body': message, 'mode': mode or notifier.parse_mode, 'prepend': prepend}, send,
+    )
+
+
+def replay_event(row, payload, stamp):
+    from .db import get_config_for_event
+
+    config = get_config_for_event(row['event'], target_id=row['target'], include_secrets=True, strict=True)
+    notifier = TelegramNotifier(config) if config else None
+    if not notifier or _route(notifier) != row['destination']:
+        return {'skipped': True, 'message': 'Telegram route changed'}
+    if payload['mode'] == 'MARKDOWNV2':
+        stamp = stamp.replace('-', '/')
+    return notifier.send_notification(
+        payload['title'], f"Delayed notification: {stamp}\n\n{payload['body']}", row['event'],
+        parse_mode_override=payload['mode'], prepend_title=payload['prepend'],
+    )
+
+
 def send_event_notification(event_type, message, target_id=None, notification_card=None):
     """Send one Telegram event notification for the active target scope."""
     try:
@@ -351,30 +391,19 @@ def send_event_notification(event_type, message, target_id=None, notification_ca
         if card_title:
             title = card_title
 
+        image_bytes = None
+        caption = ''
         if notifier.render_mode == 'graphic':
             try:
+                caption = _build_photo_caption(card)
                 image_bytes = render_notification_card_png(card)
-                send_result = notifier.send_photo_notification(
-                    image_bytes=image_bytes,
-                    caption=_build_photo_caption(card),
-                    event_type=normalized_event,
-                )
-                if isinstance(send_result, dict):
-                    send_result.setdefault('config_id', config.get('id'))
-                    send_result.setdefault('render_mode', notifier.render_mode)
-                    send_result.setdefault('parse_mode', effective_parse_mode)
-                    send_result.setdefault('delivery_mode', 'image')
-                return send_result
             except Exception as graphic_exc:
                 logger.warning("Telegram graphic event fallback to text: %s", graphic_exc)
 
-        send_result = notifier.send_notification(
-            title,
-            rendered_message,
-            normalized_event,
-            parse_mode_override=effective_parse_mode,
-            prepend_title=(notifier.render_mode != 'graphic'),
-        )
+        send_result = send_event(notifier, target_id, title, rendered_message, normalized_event,
+                                 effective_parse_mode, image_bytes, caption)
+        if image_bytes:
+            send_result.setdefault('delivery_mode', 'image')
         if isinstance(send_result, dict):
             send_result.setdefault('config_id', config.get('id'))
             send_result.setdefault('render_mode', notifier.render_mode)

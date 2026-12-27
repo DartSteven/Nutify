@@ -75,7 +75,10 @@ checksums, Docker image metadata, and GitHub-generated source ZIP/TAR.GZ archive
 - **Energy and costs:** consumption, CO₂, comparison between periods, and prices
   by time of day, weekday, month, or special day.
 - **Notifications:** mail, ntfy, Telegram, webhook, and the browser, with an
-  optional delay that skips short power dips.
+  optional delay that skips short power dips. Nutify retries temporary delivery failures
+  for mail, ntfy, Telegram and webhooks for up to 24 hours. Keep the instance
+  directory persistent and private. It holds pending event data without images.
+  Webhook receivers should tolerate duplicates if a response is lost.
 - **Reports:** on demand or scheduled, sent by mail.
 - **UPS control:** commands, writable variables, and outlets where supported.
 - **Three interfaces:** `Classic`, `Next`, and the compact `Console`, in light

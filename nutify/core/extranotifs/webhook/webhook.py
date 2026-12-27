@@ -21,6 +21,7 @@ import urllib.request
 import urllib.error
 import base64 
 from core.notifications import (
+    outbox,
     build_notification_card,
     build_webhook_event_data_from_card,
     fill_missing_target_metrics,
@@ -262,7 +263,7 @@ class WebhookNotifier:
         # Add standard fields with timezone-aware timestamp
         result.update({
             'event_type': event_type,
-            'event_timestamp': now.isoformat(),
+            'event_timestamp': event_data.get('queued_timestamp') or now.isoformat(),
             'event_description': self._get_event_description(event_type),
             'server_name': self.server_name  # Add server_name to payload
         })
@@ -338,7 +339,7 @@ class WebhookNotifier:
             "title": title,
             "description": self._get_event_description(event_type),
             "color": color,
-            "timestamp": now.isoformat(),
+            "timestamp": event_data.get("queued_timestamp") or now.isoformat(),
             "fields": []
         }
 
@@ -576,7 +577,7 @@ class WebhookNotifier:
             elif data:
                 request_data = data.encode('utf-8') # urllib expects bytes
             elif json_data:
-                request_data = json.dumps(json_data).encode('utf-8')
+                request_data = payload_str.encode('utf-8')
                 if 'Content-Type' not in request_headers and 'Content-type' not in request_headers:
                     request_headers['Content-Type'] = 'application/json'
 
@@ -646,7 +647,8 @@ class WebhookNotifier:
                     'success': False,
                     'message': f'Webhook failed: {status_code}',
                     'status_code': status_code,
-                    'response': response_body[:200]
+                    'response': response_body[:200],
+                    **outbox.http_failure(exc),
                 }
             except urllib.error.URLError as exc:
                 reason = str(exc.reason)
@@ -664,11 +666,12 @@ class WebhookNotifier:
                 return {
                     'success': False,
                     'message': message,
-                    'error_type': error_type
+                    'error_type': error_type,
+                    'retryable': not isinstance(exc.reason, ssl.SSLError),
                 }
-            except socket.timeout as exc:
-                logger.error(f"Webhook socket timeout via urllib: {str(exc)}")
-                return {'success': False, 'message': f'Request timed out: {str(exc)}', 'error_type': 'timeout_error'}
+            except (TimeoutError, ConnectionError) as exc:
+                return {'success': False, 'message': str(exc), 'retryable': True,
+                        'error_type': 'timeout_error' if isinstance(exc, TimeoutError) else 'connection_error'}
             finally:
                 if response: response.close() # Ensure response is closed
 
@@ -808,6 +811,34 @@ def get_ups_info(ups_name=None, target_id=None):
             'input_voltage': '0V'
         }
 
+def _route(config):
+    return outbox.route(config.get('id'), config['url'], config.get('server_type'))
+
+
+def send_event(config, target, event, data):
+    # Rebuild headers, credentials and signatures from the current configuration.
+    snapshot = {key: data[key] for key in ('title', 'message_text', 'notification_card',
+                                          'ups_info', 'server_name') if key in data}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    snapshot['queued_timestamp'] = now.astimezone(current_app.CACHE_TIMEZONE).isoformat()
+    live = dict(data, queued_timestamp=snapshot['queued_timestamp'])
+    return outbox.deliver(
+        'webhook', _route(config), target, event, snapshot,
+        lambda: WebhookNotifier(config).send_notification(event, live),
+    )
+
+
+def replay_event(row, payload, stamp):
+    from .db import get_enabled_configs_for_event
+
+    configs = get_enabled_configs_for_event(row['event'], target_id=row['target'], strict=True)
+    for config in configs:
+        if _route(config) == row['destination']:
+            config = dict(config, server_name=payload.get('server_name', ''))
+            return WebhookNotifier(config).send_notification(row['event'], payload)
+    return {'skipped': True, 'message': 'Webhook route changed'}
+
+
 def send_event_notification(event_type, ups_name=None, target_id=None, event_data=None):
     """
     Send webhook notifications for a UPS event
@@ -891,8 +922,7 @@ def send_event_notification(event_type, ups_name=None, target_id=None, event_dat
                             graphic_exc,
                         )
                 
-                notifier = WebhookNotifier(webhook_config)
-                result = notifier.send_notification(normalized_event, payload_for_config)
+                result = send_event(webhook_config, target_id, normalized_event, payload_for_config)
                 results.append({
                     'webhook_id': webhook_config.get('id'),
                     'webhook_name': webhook_config.get('name'),

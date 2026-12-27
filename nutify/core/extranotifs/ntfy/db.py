@@ -103,16 +103,20 @@ def get_configs_from_db(target_id=None):
         return []
 
 
-def get_config_by_id(config_id, target_id=None):
+def get_config_by_id(config_id, target_id=None, *, strict=False):
     """Return one global Ntfy configuration by id."""
     try:
         model = get_ntfy_model()
         if not model:
+            if strict:
+                raise RuntimeError("ntfy model unavailable")
             return None
 
         config = _global_query(model).filter(model.id == int(config_id)).first()
         return config.to_dict() if config else None
     except Exception as exc:
+        if strict:
+            raise
         logger.error(f"Error fetching Ntfy configuration {config_id}: {exc}")
         return None
 
@@ -307,11 +311,13 @@ def save_notification_setting(setting_data, target_id=None):
         return {"success": False, "message": str(exc)}
 
 
-def get_notification_settings(target_id=None):
+def get_notification_settings(target_id=None, *, strict=False):
     """Return event-to-config Ntfy routing map for the selected target scope."""
     try:
         notification_model = get_notification_model()
         if not notification_model:
+            if strict:
+                raise RuntimeError("Notification settings model unavailable")
             return {}
 
         query, _ = _notification_scoped_query(notification_model, target_id)
@@ -335,7 +341,8 @@ def get_notification_settings(target_id=None):
                     if str(row.event_type or '').strip()
                 }
             except Exception:
-                pass
+                if strict:
+                    raise
 
         settings = {}
         for event_type in NOTIFICATION_EVENT_TYPES:
@@ -349,13 +356,15 @@ def get_notification_settings(target_id=None):
             }
         return settings
     except Exception as exc:
+        if strict:
+            raise
         logger.error(f"Error getting Ntfy notification settings: {exc}")
         return {}
 
 
-def get_config_for_event(event_type, target_id=None):
+def get_config_for_event(event_type, target_id=None, *, strict=False):
     """Return the selected Ntfy config for an event in one target scope."""
-    settings = get_notification_settings(target_id=target_id)
+    settings = get_notification_settings(target_id=target_id, strict=strict)
     event_key = setting_event_type(event_type)
     event_setting = settings.get(event_key, {})
     config_id = event_setting.get('config_id')
@@ -363,6 +372,8 @@ def get_config_for_event(event_type, target_id=None):
         return None
 
     try:
-        return get_config_by_id(int(config_id), target_id=target_id)
+        return get_config_by_id(int(config_id), target_id=target_id, strict=strict)
     except (TypeError, ValueError):
+        if strict:
+            raise
         return None

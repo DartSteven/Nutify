@@ -128,16 +128,20 @@ def get_configs_from_db(target_id=None, include_secrets=False):
         return []
 
 
-def get_config_by_id(config_id, target_id=None, include_secrets=False):
+def get_config_by_id(config_id, target_id=None, include_secrets=False, *, strict=False):
     """Return one global Telegram configuration."""
     try:
         model = get_telegram_model()
         if not model:
+            if strict:
+                raise RuntimeError("Telegram model unavailable")
             return None
 
         row = _global_query(model).filter(model.id == int(config_id)).first()
         return _config_to_dict(row, include_secrets=include_secrets) if row else None
     except Exception as exc:
+        if strict:
+            raise
         logger.error(f"Error fetching Telegram configuration {config_id}: {exc}")
         return None
 
@@ -349,11 +353,13 @@ def save_notification_setting(setting_data, target_id=None):
         return {"success": False, "message": str(exc)}
 
 
-def get_notification_settings(target_id=None):
+def get_notification_settings(target_id=None, *, strict=False):
     """Return event-to-config Telegram routing map for selected target scope."""
     try:
         notification_model = get_notification_model()
         if not notification_model:
+            if strict:
+                raise RuntimeError("Notification settings model unavailable")
             return {}
 
         query, _ = _notification_scoped_query(notification_model, target_id)
@@ -375,13 +381,15 @@ def get_notification_settings(target_id=None):
             }
         return settings
     except Exception as exc:
+        if strict:
+            raise
         logger.error(f"Error getting Telegram notification settings: {exc}")
         return {}
 
 
-def get_config_for_event(event_type, target_id=None, include_secrets=False):
+def get_config_for_event(event_type, target_id=None, include_secrets=False, *, strict=False):
     """Return selected Telegram config for one event in selected target scope."""
-    settings = get_notification_settings(target_id=target_id)
+    settings = get_notification_settings(target_id=target_id, strict=strict)
     event_key = setting_event_type(event_type)
     event_setting = settings.get(event_key, {})
     config_id = event_setting.get('config_id')
@@ -389,6 +397,9 @@ def get_config_for_event(event_type, target_id=None, include_secrets=False):
         return None
 
     try:
-        return get_config_by_id(int(config_id), target_id=target_id, include_secrets=include_secrets)
+        return get_config_by_id(int(config_id), target_id=target_id, include_secrets=include_secrets,
+                                strict=strict)
     except (TypeError, ValueError):
+        if strict:
+            raise
         return None

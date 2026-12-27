@@ -115,6 +115,7 @@ try:
     # Import ntfy notification system
     try:
         from core.extranotifs.ntfy import NtfyNotifier
+        from core.extranotifs.ntfy.ntfy import send_event as send_ntfy_event
         HAS_NTFY = True
     except ImportError:
         logger.warning("Ntfy notification module not available")
@@ -122,7 +123,7 @@ try:
 
     # Import Telegram notification system
     try:
-        from core.extranotifs.telegram.telegram import TelegramNotifier
+        from core.extranotifs.telegram.telegram import TelegramNotifier, send_event as send_telegram_event
         HAS_TELEGRAM = True
     except ImportError:
         logger.warning("Telegram notification module not available")
@@ -1419,7 +1420,7 @@ def send_ntfy_notification(ups_name, event_type, config, target_id=None, notific
                 "info": 3,
             }
             priority = severity_to_priority.get(str(card.get("severity") or "").lower(), cfg.get("priority", 3))
-            result = notifier.send_notification(title, message, normalized_event, priority)
+            result = send_ntfy_event(notifier, target_id, title, message, normalized_event, priority)
             if result.get('success'):
                 log_message(f"Sent {normalized_event} notification for {ups_name} via Ntfy")
             else:
@@ -1661,7 +1662,7 @@ def send_ntfy_notification(ups_name, event_type, config, target_id=None, notific
         topic = config.get('topic', '')
         log_message(f"Sending ntfy notification to {server}/{topic} with tags: {tags}", True)
         notifier = NtfyNotifier(config)
-        result = notifier.send_notification(title, message, event_type, priority)
+        result = send_ntfy_event(notifier, target_id, title, message, event_type, priority)
         
         if result.get('success'):
             log_message(f"Sent {event_type} notification for {ups_name} via Ntfy to {topic}")
@@ -1707,7 +1708,7 @@ def send_telegram_notification(ups_name, event_type, config, target_id=None, not
                 render_mode=notifier.render_mode,
                 parse_mode=notifier.parse_mode,
             )
-            result = notifier.send_notification(title, message, event_type=normalized_event)
+            result = send_telegram_event(notifier, target_id, title, message, normalized_event)
             if result.get('success'):
                 log_message(f"Sent Telegram notification for {normalized_event} using config {cfg.get('id')}")
             else:
@@ -1726,7 +1727,7 @@ def send_telegram_notification(ups_name, event_type, config, target_id=None, not
         cfg['server_name'] = get_server_name()
         notifier = TelegramNotifier(cfg)
         title = f"UPS Event: {normalized_event}"
-        result = notifier.send_notification(title, message, event_type=normalized_event)
+        result = send_telegram_event(notifier, target_id, title, message, normalized_event)
         if result.get('success'):
             log_message(f"Sent Telegram notification for {normalized_event} using config {cfg.get('id')}")
         else:
