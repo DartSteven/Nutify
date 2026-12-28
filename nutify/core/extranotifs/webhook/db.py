@@ -322,11 +322,13 @@ def save_notification_setting(setting_data, target_id=None):
         return {"success": False, "message": str(exc)}
 
 
-def get_notification_settings(target_id=None):
+def get_notification_settings(target_id=None, *, strict=False):
     """Return event-to-config webhook routing map for selected target scope."""
     try:
         notification_model = get_notification_model()
         if not notification_model:
+            if strict:
+                raise RuntimeError("Notification settings model unavailable")
             return {}
 
         query, _ = _notification_scoped_query(notification_model, target_id)
@@ -350,7 +352,8 @@ def get_notification_settings(target_id=None):
                     if str(row.event_type or '').strip()
                 }
             except Exception:
-                pass
+                if strict:
+                    raise
 
         settings = {}
         for event_type in NOTIFICATION_EVENT_TYPES:
@@ -364,20 +367,24 @@ def get_notification_settings(target_id=None):
             }
         return settings
     except Exception as exc:
+        if strict:
+            raise
         logger.error(f"Error getting webhook notification settings: {exc}")
         return {}
 
 
-def get_enabled_configs_for_event(event_type, target_id=None):
+def get_enabled_configs_for_event(event_type, target_id=None, *, strict=False):
     """Return selected webhook config for one event in selected target scope."""
     try:
         model = get_webhook_model()
         if not model:
+            if strict:
+                raise RuntimeError("Webhook model unavailable")
             logger.error("WebhookConfig model not available")
             return []
 
         event_key = setting_event_type(event_type)
-        settings = get_notification_settings(target_id=target_id)
+        settings = get_notification_settings(target_id=target_id, strict=strict)
         event_setting = settings.get(event_key, {})
         config_id = event_setting.get('config_id')
 
@@ -389,5 +396,7 @@ def get_enabled_configs_for_event(event_type, target_id=None):
                 logger.warning(f"Webhook config id={config_id} not found for event {event_key}")
         return []
     except Exception as exc:
+        if strict:
+            raise
         logger.error(f"Error getting webhook configs for event {event_type}: {exc}")
         return []

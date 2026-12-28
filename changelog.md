@@ -4,6 +4,15 @@
 
 <!-- Add verified release notes here before preparing a new version. -->
 
+## Version 0.4.1 (Public Testing, 28/12/2026)
+
+### Notifications
+
+* Mail, ntfy, Telegram, and webhook notifications that fail for a temporary reason, such as a network that is down during a power cut, are kept and sent again for up to 24 hours, also after a restart. Based on the work of [@Alex-VOIP](https://github.com/Alex-VOIP). ([#223](https://github.com/DartSteven/Nutify/pull/223))
+* Low battery and shutdown notifications are always attempted at once, also when earlier notifications are waiting. A notification refused by its destination does not hold back the others.
+* Notifications sent late are marked as delayed and show the original time. Webhooks receive `"delayed": true`.
+* Fixed notifications that kept failing for up to five minutes after the network and DNS were working again.
+
 ## Version 0.4.0 (Public Testing, 25/12/2026)
 
 ### Upgrading

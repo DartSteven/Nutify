@@ -3,10 +3,12 @@
 Implements core runtime logic and helpers used by this feature.
 """
 
-import requests
 import logging
 
+import requests
+
 from core.logger import system_logger
+from core.notifications import outbox
 from core.notifications import (
     build_notification_card,
     fill_missing_target_metrics,
@@ -209,14 +211,25 @@ class NtfyNotifier:
                     "render_mode": self.render_mode,
                 }
             else:
-                logger.error(f"Failed to send Ntfy notification: {response.text}")
+                logger.error("ntfy HTTP status %s", response.status_code)
                 return {
                     "success": False,
                     "message": f"Error {response.status_code}: {response.text}",
+                    **outbox.http_failure(response),
                     "delivery_mode": delivery_mode,
                     "render_mode": self.render_mode,
                 }
                 
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            # Request exceptions may include the private topic in the URL.
+            logger.warning("ntfy request failed (%s)", type(exc).__name__)
+            return {
+                "success": False,
+                "retryable": not isinstance(exc, requests.exceptions.SSLError),
+                "message": type(exc).__name__,
+                "delivery_mode": "text",
+                "render_mode": self.render_mode,
+            }
         except Exception as e:
             logger.error(f"Error sending Ntfy notification: {str(e)}")
             _trace(
@@ -323,6 +336,31 @@ def test_notification(config, event_type=None):
         logger.error(f"Error in Ntfy test notification: {str(e)}")
         return {"success": False, "message": str(e)}
 
+def _route(notifier):
+    return outbox.route(notifier.config.get('id'), notifier.server, notifier.topic)
+
+
+def send_event(notifier, target, title, message, event, priority=None, image_bytes=None):
+    return outbox.deliver(
+        'ntfy', _route(notifier), target, event,
+        {'title': title, 'body': message, 'priority': priority},
+        lambda: notifier.send_notification(title, message, event, priority, image_bytes=image_bytes),
+    )
+
+
+def replay_event(row, payload, stamp):
+    from .db import get_config_for_event
+
+    config = get_config_for_event(row['event'], target_id=row['target'], strict=True)
+    notifier = NtfyNotifier(config) if config else None
+    if not notifier or _route(notifier) != row['destination']:
+        return {'skipped': True, 'message': 'ntfy route changed'}
+    return notifier.send_notification(
+        "[Delayed] " + payload['title'], f"Queued at {stamp}\n\n{payload['body']}",
+        row['event'], payload['priority'],
+    )
+
+
 def send_event_notification(event_type, message, target_id=None, notification_card=None):
     """
     Send a notification for a specific event type
@@ -407,8 +445,8 @@ def send_event_notification(event_type, message, target_id=None, notification_ca
                 image_bytes = render_notification_card_png(card)
             except Exception as graphic_exc:
                 logger.warning("Ntfy graphic event fallback to text-only payload: %s", graphic_exc)
-        result = notifier.send_notification(
-            title,
+        result = send_event(
+            notifier, target_id, title,
             rendered_message,
             normalized_event,
             image_bytes=image_bytes,

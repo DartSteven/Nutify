@@ -1121,6 +1121,16 @@ def init_app():
             from core.report import report_manager
             report_manager.init_app(app)
             scheduler.init_app(app)
+
+            from core.notifications.outbox import start_worker
+            from core.extranotifs.ntfy.ntfy import replay_event as replay_ntfy
+            from core.extranotifs.telegram.telegram import replay_event as replay_telegram
+            from core.extranotifs.webhook.webhook import replay_event as replay_webhook
+            from core.mail.mail import replay_event as replay_mail
+            start_worker(app, {
+                'ntfy': replay_ntfy, 'telegram': replay_telegram,
+                'webhook': replay_webhook, 'mail': replay_mail,
+            })
             
             # Verify schedulers loaded
             jobs = scheduler.get_scheduled_jobs()

@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/DartSteven/Nutify/blob/main/changelog.md" target="_blank">
     <!-- NUTIFY_RELEASE_BADGE_START -->
-    <img alt="Changelog" src="https://img.shields.io/badge/changelog-0.4.0-green">
+    <img alt="Changelog" src="https://img.shields.io/badge/changelog-0.4.1-green">
     <!-- NUTIFY_RELEASE_BADGE_END -->
   </a>
   <a href="https://github.com/DartSteven/Nutify/wiki" target="_blank">
@@ -53,7 +53,7 @@ Join our <a href="https://discord.gg/ry82VdKK">Discord</a> community for support
 ## Current Version
 
 <!-- NUTIFY_CURRENT_VERSION_START -->
-- Version: `0.4.0` (Public Testing)
+- Version: `0.4.1` (Public Testing)
 <!-- NUTIFY_CURRENT_VERSION_END -->
 
 > [!WARNING]
@@ -75,7 +75,8 @@ checksums, Docker image metadata, and GitHub-generated source ZIP/TAR.GZ archive
 - **Energy and costs:** consumption, CO₂, comparison between periods, and prices
   by time of day, weekday, month, or special day.
 - **Notifications:** mail, ntfy, Telegram, webhook, and the browser, with an
-  optional delay that skips short power dips.
+  optional delay that skips short power dips. When the network is down, messages
+  are kept and sent again for up to 24 hours.
 - **Reports:** on demand or scheduled, sent by mail.
 - **UPS control:** commands, writable variables, and outlets where supported.
 - **Three interfaces:** `Classic`, `Next`, and the compact `Console`, in light
@@ -283,7 +284,7 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE).
 <!-- NUTIFY_WHATS_NEW_START -->
 ## What's New
 
-Read the [current release notes](https://github.com/DartSteven/Nutify/wiki/Release-Notes-0.4.0).
+Read the [current release notes](https://github.com/DartSteven/Nutify/wiki/Release-Notes-0.4.1).
 <!-- NUTIFY_WHATS_NEW_END -->
 
 ## Support the Project

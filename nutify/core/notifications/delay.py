@@ -14,7 +14,7 @@ from typing import Optional
 
 from core.settings.feature_store import get_feature, set_feature
 
-from .event_types import STATUS_END_EVENTS
+from .event_types import CRITICAL_EVENTS, STATUS_END_EVENTS
 
 
 FEATURE_NAME = 'notification_delay'
@@ -28,9 +28,6 @@ _EPISODES = {
     **{end: (start,) for end, start in STATUS_END_EVENTS.items()},
 }
 _END_BY_START = {start: end for end, starts in _EPISODES.items() for start in starts}
-
-# After one of these the recovery is always announced.
-_CRITICAL_EVENTS = ('LOWBATT', 'SHUTDOWN', 'FSD')
 
 
 def get_notification_delay(target_id: Optional[int]) -> int:
@@ -85,7 +82,8 @@ def is_short_episode(session, event_model, event_type: str, scope_target_id: Opt
         return False
     if end_type != 'ONLINE':
         return True
-    critical = rows(*_CRITICAL_EVENTS).filter(event_model.id > start.id, event_model.id < end.id)
+    # After a critical event the recovery is always announced.
+    critical = rows(*CRITICAL_EVENTS).filter(event_model.id > start.id, event_model.id < end.id)
     return critical.first() is None
 
 

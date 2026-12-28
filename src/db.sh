@@ -39,6 +39,12 @@ ensure_database_permissions() {
         chmod 775 "$DB_DIR"
         chown nut:nut "$DB_DIR"
         
+        # The notification queue holds private event data
+        if [ -f "$DB_DIR/notification-outbox.sqlite" ]; then
+            chmod 600 "$DB_DIR/notification-outbox.sqlite"
+            chown nut:nut "$DB_DIR/notification-outbox.sqlite"
+        fi
+
         # Check for journal and WAL files
         for ext in "-journal" "-wal" "-shm"; do
             if [ -f "${DB_PATH}${ext}" ]; then

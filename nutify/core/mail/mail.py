@@ -28,6 +28,7 @@ from core.multi_nut.target_scope import apply_target_scope, resolve_settings_tar
 from core.multi_nut.storage import get_target_with_policy
 from core.multi_nut.storage_snapshots import extract_metric, get_latest_target_snapshot
 from core.notifications import (
+    outbox,
     build_notification_card,
     normalize_render_mode,
     NOTIFICATION_EVENT_TYPES,
@@ -965,6 +966,10 @@ def save_mail_config(config_data):
         logger.error("Error saving mail config: %s", str(e), exc_info=True)
         return False, f"Error saving mail configuration: {str(e)}"
 
+class TemporaryMailError(str):
+    """Preserve the send_email tuple interface while distinguishing transient failures."""
+
+
 def send_email(to_addr, subject, html_content, smtp_settings):
     """
     Send an email using external SMTP command (msmtp)
@@ -1073,7 +1078,10 @@ def send_email(to_addr, subject, html_content, smtp_settings):
                 # Check for errors
                 if process.returncode != 0:
                     logger.error(f"❌ msmtp exited with code {process.returncode}: {stderr}")
-                    return False, f"SMTP error: {stderr}"
+                    message = f"SMTP error: {stderr}"
+                    if process.returncode in (os.EX_NOHOST, os.EX_IOERR, os.EX_TEMPFAIL):
+                        return False, TemporaryMailError(message)
+                    return False, message
                     
                 logger.debug("🧹 Cleaned up temporary files")
                 logger.info(f"✅ Email sent successfully to {to_addr}")
@@ -1083,7 +1091,7 @@ def send_email(to_addr, subject, html_content, smtp_settings):
                 # Kill the process if it times out
                 process.kill()
                 logger.error(f"❌ msmtp timed out after {timeout} seconds")
-                return False, f"SMTP timeout after {timeout} seconds"
+                return False, TemporaryMailError(f"SMTP timeout after {timeout} seconds")
             except BrokenPipeError:
                 stderr = ""
                 if process.stderr:
@@ -1110,6 +1118,72 @@ def send_email(to_addr, subject, html_content, smtp_settings):
 
 class NotificationSkipped(str):
     """Result message of a notification that the settings turn off, not a failure."""
+
+
+def _selected_config(query, model, settings):
+    if settings.id_email:
+        selected = query.filter(model.id == int(settings.id_email)).first()
+        if selected:
+            return selected
+    return query.filter(model.is_default.is_(True)).first() or query.order_by(model.id.asc()).first()
+
+
+def _smtp_settings(config, password):
+    return dict(smtp_server=config.smtp_server, smtp_port=config.smtp_port, username=config.username,
+                password=password, from_email=config.from_email, provider=config.provider,
+                tls=config.tls, tls_starttls=config.tls_starttls)
+
+
+def _mail_route(config, address):
+    return outbox.route(config.id, config.smtp_server, config.smtp_port, config.from_email, address)
+
+
+def _send_one(address, subject, html, settings):
+    success, message = send_email([address], subject, html, settings)
+    return {'success': success, 'message': message, 'retryable': isinstance(message, TemporaryMailError)}
+
+
+def _recipients(value):
+    return dict.fromkeys(addr.strip() for addr in (value or '').split(',') if addr.strip())
+
+
+def _deliver_mail(config, settings, target, event, to_email, subject, html, card):
+    # Each recipient has an independent outcome, even on the same SMTP server.
+    addresses = _recipients(to_email)
+    if not addresses:
+        return False, "No valid recipient email address provided"
+    snapshot = {'subject': subject, 'body': render_mail_text_from_card(card)}
+    failures = []
+    for address in addresses:
+        result = outbox.deliver(
+            'mail', _mail_route(config, address), target, event, snapshot,
+            lambda addr=address: _send_one(addr, subject, html, settings),
+        )
+        if not result['success']:
+            failures.append(result['message'])
+    if failures:
+        return False, "; ".join(failures)
+    return True, "Email sent successfully"
+
+
+def replay_event(row, payload, stamp):
+    model = get_mail_config_model()
+    notifications = get_notification_settings_model()
+    if not model or not notifications:
+        raise RuntimeError("Mail configuration unavailable")
+    query, _ = scoped_notification_query(notifications, row['target'])
+    setting = query.filter(notifications.event_type == setting_event_type(row['event'])).first()
+    if not setting or not setting.enabled or not getattr(setting, 'notify_' + row['event'].lower(), True):
+        return {'skipped': True, 'message': 'Mail route disabled'}
+    query, _ = scoped_mail_query(model, row['target'])
+    config = _selected_config(query, model, setting)
+    if config and config.enabled:
+        for addr in _recipients(config.to_email or config.from_email or config.username):
+            if _mail_route(config, addr) == row['destination']:
+                settings = _smtp_settings(config, config.password if config.username else '')
+                body = f"<p>Queued at {stamp}</p><pre>{escape(payload['body'])}</pre>"
+                return _send_one(addr, "[Delayed] " + payload['subject'], body, settings)
+    return {'skipped': True, 'message': 'Mail route changed'}
 
 
 class EmailNotifier:
@@ -1381,23 +1455,9 @@ class EmailNotifier:
                         logger.warning(f"Email configuration with ID {test_id_email} is disabled, but will use it anyway for test")
                         # For tests, we use the configuration even if it's disabled
             
-            # If no mail_config from test data, use the one from notification settings
-            if not mail_config and notification_settings.id_email:
-                logger.debug(f"Getting mail config with ID {notification_settings.id_email} from notification settings")
-                mail_config = mail_query.filter(mail_model.id == int(notification_settings.id_email)).first()
-                if not mail_config:
-                    logger.warning(f"Email configuration with ID {notification_settings.id_email} not found, falling back to default")
-            
-            # If no specific email config found or specified, use default
             if not mail_config:
-                logger.debug("Attempting to get default mail config")
-                mail_config = (
-                    mail_query.filter(mail_model.is_default == True).first()
-                    or mail_query.order_by(mail_model.id.asc()).first()
-                )
-                if mail_config:
-                    logger.debug(f"Using default mail config with ID {mail_config.id}")
-            
+                mail_config = _selected_config(mail_query, mail_model, notification_settings)
+
             # For tests, ignore the enabled check
             if not mail_config or (not mail_config.enabled and not data_for_template.get('is_test', False)):
                 logger.info("Email configuration not found or disabled")
@@ -1472,17 +1532,8 @@ class EmailNotifier:
                 }
             else:
                 logger.debug("Using SMTP settings from mail_config")
-                smtp_settings = {
-                    'smtp_server': mail_config.smtp_server,
-                    'smtp_port': mail_config.smtp_port,
-                    'username': mail_config.username,
-                    'password': password_value,
-                    'from_email': mail_config.from_email,  # Use from_email property instead of username
-                    'provider': mail_config.provider,
-                    'tls': mail_config.tls,
-                    'tls_starttls': mail_config.tls_starttls
-                }
-                
+                smtp_settings = _smtp_settings(mail_config, password_value)
+
             logger.debug(f"SMTP settings: host={smtp_settings.get('smtp_server', smtp_settings.get('host', 'N/A'))}, port={smtp_settings.get('smtp_port', smtp_settings.get('port', 'N/A'))}")
             logger.debug(f"SMTP settings: username={smtp_settings.get('username', 'N/A')}, has_password={'Yes' if smtp_settings.get('password') else 'No'}")
             logger.debug(f"SMTP settings: provider={smtp_settings.get('provider', 'N/A')}")
@@ -1528,13 +1579,11 @@ class EmailNotifier:
                 subject,
                 to_email,
             )
-            success, message = send_email(
-                to_addr=[to_email],  # Send to the specified recipient
-                subject=subject,
-                html_content=html_content,
-                smtp_settings=smtp_settings
-            )
-            
+            if not data_for_template.get('is_test'):
+                return _deliver_mail(mail_config, smtp_settings, event_target_id, normalized_event,
+                                     to_email, subject, html_content, notification_card)
+
+            success, message = send_email([to_email], subject, html_content, smtp_settings)
             logger.debug(f"Send email result: success={success}, message={message}")
 
             return success, message

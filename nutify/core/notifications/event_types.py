@@ -25,6 +25,9 @@ NOTIFICATION_EVENT_TYPES = (
     *STATUS_EVENTS,
 )
 
+# These are always notified at once.
+CRITICAL_EVENTS = ('LOWBATT', 'SHUTDOWN', 'FSD')
+
 _ALIASES = {'OVERLOAD': 'OVER', 'NOTOVERLOAD': 'NOTOVER'}
 
 
