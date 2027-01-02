@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import shlex
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 from flask import Blueprint, current_app, jsonify, request
@@ -18,6 +20,18 @@ api_notifycmd_script = Blueprint(
     __name__,
     url_prefix='/api/multi-nut',
 )
+
+
+_HOST_PATTERN = re.compile(r'[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?')
+
+
+def _normalize_destination(host: str) -> str | None:
+    """Return a host as it is written in a URL, or None when it is not valid."""
+    try:
+        address = ip_address(host.strip('[]'))
+    except ValueError:
+        return host if _HOST_PATTERN.fullmatch(host) else None
+    return f'[{address}]' if address.version == 6 else str(address)
 
 
 def _json_error(message: str, status: int = 400):
@@ -53,11 +67,6 @@ def _build_notifycmd_script(
     api_token: str,
 ) -> str:
     """Return a standalone bash script for remote NUT hosts."""
-    safe_target_name = (target_name or '').replace('"', '\\"')
-    safe_ups_name = (ups_name or '').replace('"', '\\"')
-    safe_ups_host = (ups_host or '').replace('"', '\\"')
-    safe_api_token = (api_token or '').replace('\\', '\\\\').replace('"', '\\"')
-
     return f"""#!/usr/bin/env bash
 # -----------------------------------------------------------------------------
 # Nutify external NOTIFYCMD bridge
@@ -87,16 +96,16 @@ def _build_notifycmd_script(
 set -u
 
 # Nutify server destination (edit if needed).
-DESTINATION_SCHEME="{destination_scheme}"
-DESTINATION_IP="{destination_ip}"
-DESTINATION_PORT="{destination_port}"
+DESTINATION_SCHEME={shlex.quote(destination_scheme)}
+DESTINATION_IP={shlex.quote(destination_ip)}
+DESTINATION_PORT={shlex.quote(destination_port)}
 API_PATH="/api/nut_event"
 
 # Target identity in Nutify (do not change unless you remap targets).
 TARGET_ID="{target_id}"
-TARGET_NAME="{safe_target_name}"
-UPS_NAME="{safe_ups_name}"
-UPS_HOST="{safe_ups_host}"
+TARGET_NAME={shlex.quote(target_name)}
+UPS_NAME={shlex.quote(ups_name)}
+UPS_HOST={shlex.quote(ups_host)}
 UPS_PORT="{ups_port}"
 
 # Callback token used by Nutify server-side validation.
@@ -104,7 +113,7 @@ UPS_PORT="{ups_port}"
 # Nutify stores the authoritative token server-side and validates header
 # X-Nutify-Token on /api/nut_event callbacks.
 # Protect script permissions (chmod 700 / owner-only) on remote hosts.
-API_TOKEN="{safe_api_token}"
+API_TOKEN={shlex.quote(api_token)}
 
 # Resolve the event type from upsmon context.
 # upsmon exports NOTIFYTYPE; we keep positional args as fallback.
@@ -183,8 +192,11 @@ def download_notifycmd_script(target_id: int):
     destination_port = str(request.args.get('destination_port', detected_port) or detected_port).strip()
     destination_scheme = str(request.args.get('destination_scheme', scheme) or scheme).strip().lower()
 
+    destination_ip = _normalize_destination(destination_ip)
     if not destination_ip:
-        return _json_error('destination_ip is required', 400)
+        return _json_error('destination_ip must be a host name or an IP address', 400)
+    if not (destination_port.isascii() and destination_port.isdigit() and 1 <= int(destination_port) <= 65535):
+        return _json_error('destination_port must be between 1 and 65535', 400)
     if destination_scheme not in {'http', 'https'}:
         return _json_error('destination_scheme must be http or https', 400)
 

@@ -41,6 +41,7 @@ export async function editMailConfigById(input: {
     renderMode: config.render_mode || 'graphic',
     useTls: Boolean(config.tls),
     useStarttls: Boolean(config.tls_starttls),
+    enabled: config.enabled,
   }))
 
   input.setSaveVisible(true)

@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from core.db.ups import db
 from core.logger import system_logger as logger
+from core.numbers_util import to_float
 
 
 ROLLUP_FLOAT_FIELDS = (
@@ -37,13 +38,6 @@ _SETUP_DONE = False
 
 _TZ_CACHE: Dict[int, tuple[float, object]] = {}
 _TZ_CACHE_TTL = 30.0
-
-
-def _safe_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _model_space():
@@ -221,7 +215,7 @@ def _upsert_rollup(
     row.bucket_end_utc = bucket_end_utc
     row.sample_count = int(max(0, sample_count))
     for field_name in ROLLUP_FLOAT_FIELDS:
-        setattr(row, field_name, _safe_float(metrics.get(field_name)))
+        setattr(row, field_name, to_float(metrics.get(field_name)))
 
 
 def _load_source_rows(

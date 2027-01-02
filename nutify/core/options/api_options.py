@@ -24,7 +24,6 @@ from .operations_runtime import get_operation_settings, save_operation_settings
 from core.logger import options_logger as logger
 from core.db.ups import db, VariableConfig
 from core.settings import LOG, LOG_LEVEL, LOG_WERKZEUG, UPS_CONF_PATH
-from core.mail import test_notification, get_mail_config_model
 from core.multi_nut.target_scope import apply_target_scope, invalidate_profile_cache, resolve_settings_target_id
 from core.scripts.executor import run_shell_script
 from core.auth import require_admin
@@ -917,6 +916,9 @@ def test_email_notification():
             }), 400
         
         # Verify that the email configuration exists
+        # core.mail depends on this package, so it is imported when needed.
+        from core.mail import get_mail_config_model, test_notification
+
         MailConfig = get_mail_config_model()
         if not MailConfig:
             logger.error("MailConfig model not available")

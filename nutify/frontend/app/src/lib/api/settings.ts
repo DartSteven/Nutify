@@ -417,7 +417,3 @@ export async function testReportSchedule(
     targetId,
   )
 }
-
-export * from './settingsNtfy'
-export * from './settingsTelegram'
-export * from './settingsWebhook'

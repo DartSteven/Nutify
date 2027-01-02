@@ -16,14 +16,15 @@ class ReportSchedule:
     
     id = Column(Integer, primary_key=True)
     target_id = Column(Integer, nullable=True, index=True)
-    time = Column(String(5), nullable=False)  # Format: HH:MM
+    time = Column(String(5), nullable=False)  # HH:MM in the timezone of the target
+    local_time = Column(Boolean, default=False)  # False: saved in UTC by an earlier version
     days = Column(String(20), nullable=False)  # Format: 0,1,2,3,4,5,6 or * for all days
     reports = Column(String(200), nullable=False)  # Comma-separated list of report types
     email = Column(String(255))  # Email to send report to
     mail_config_id = Column(Integer)  # ID of the mail configuration to use
     period_type = Column(String(10), nullable=False, default='daily')  # yesterday, last_week, last_month, last_year, range
-    from_date = Column(DateTime(timezone=True))  # Start date for 'range' period_type
-    to_date = Column(DateTime(timezone=True))  # End date for 'range' period_type
+    from_date = Column(DateTime(timezone=True))  # Local start of the 'range' period
+    to_date = Column(DateTime(timezone=True))  # Local end of the 'range' period
     enabled = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), 
                       default=lambda: datetime.now(pytz.UTC))
@@ -51,8 +52,8 @@ class ReportSchedule:
             'email': self.email,
             'mail_config_id': self.mail_config_id,
             'period_type': self.period_type,
-            'from_date': utc_to_local(self.from_date).isoformat() if self.from_date else None,
-            'to_date': utc_to_local(self.to_date).isoformat() if self.to_date else None,
+            'from_date': self.from_date.isoformat() if self.from_date else None,
+            'to_date': self.to_date.isoformat() if self.to_date else None,
             'enabled': self.enabled,
             'created_at': utc_to_local(self.created_at).isoformat() if self.created_at else None,
             'updated_at': utc_to_local(self.updated_at).isoformat() if self.updated_at else None

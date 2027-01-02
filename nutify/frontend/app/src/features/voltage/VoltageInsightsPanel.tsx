@@ -7,7 +7,8 @@
 import { useMemo } from 'react'
 
 import { LegacyApexChart } from '../../components/LegacyApexChart'
-import type { Point } from './voltagePageSupport'
+import type { Point } from '../../lib/utils/measures'
+import { valueReader } from './voltageAlignment'
 
 type VoltageInsightsPanelProps = {
   history: Record<string, Point[]>
@@ -96,38 +97,23 @@ export function VoltageInsightsPanel({
   )
 
   const deviationSeries = useMemo(() => {
-    const points: ChartPoint[] = []
-    inputSeries.forEach((point, index) => {
-      const nominalValue = nominalSeries[index]?.value
-      const reference = nominalValue && nominalValue > 0 ? nominalValue : displayNominalVoltage
-      if (reference <= 0) {
-        return
-      }
-      points.push({
-        x: point.timestamp,
-        y: Number((point.value - reference).toFixed(3)),
-      })
+    const nominalAt = valueReader(nominalSeries)
+    return inputSeries.flatMap((point): ChartPoint[] => {
+      const reference = nominalAt(point.timestamp) ?? displayNominalVoltage
+      return reference > 0
+        ? [{ x: point.timestamp, y: Number((point.value - reference).toFixed(3)) }]
+        : []
     })
-    return points
   }, [displayNominalVoltage, inputSeries, nominalSeries])
 
   const inputOutputDeltaSeries = useMemo(() => {
-    const maxLength = Math.min(inputSeries.length, outputSeries.length)
-    const points: ChartPoint[] = []
-
-    for (let index = 0; index < maxLength; index += 1) {
-      const inputValue = inputSeries[index]?.value
-      const outputValue = outputSeries[index]?.value
-      if (!Number.isFinite(inputValue) || !Number.isFinite(outputValue)) {
-        continue
-      }
-      points.push({
-        x: inputSeries[index].timestamp,
-        y: Number((outputValue - inputValue).toFixed(3)),
-      })
-    }
-
-    return points
+    const outputAt = valueReader(outputSeries)
+    return inputSeries.flatMap((point): ChartPoint[] => {
+      const output = outputAt(point.timestamp)
+      return output === null
+        ? []
+        : [{ x: point.timestamp, y: Number((output - point.value).toFixed(3)) }]
+    })
   }, [inputSeries, outputSeries])
 
   const occupancy = useMemo(() => {

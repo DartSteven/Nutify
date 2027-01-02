@@ -33,6 +33,7 @@ from .storage_snapshots import (
     parse_iso_timestamp,
 )
 from .rollups import load_rollup_history
+from core.numbers_util import to_float
 
 _CURRENCY_SYMBOLS = {
     'EUR': '€',
@@ -56,13 +57,6 @@ _TARGET_TIMEZONE_CACHE_TTL = 30.0
 _ENERGY_METRIC_HINTS = ('ups_realpower', 'ups_power', 'ups_load', 'ups_realpower_nominal')
 
 
-def _safe_float(value, default: Optional[float] = None) -> Optional[float]:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _safe_int(value, default: int = 0) -> int:
     try:
         return int(value)
@@ -72,7 +66,7 @@ def _safe_int(value, default: int = 0) -> int:
 
 def _default_nominal_power() -> float:
     """Return safe nominal real power default."""
-    nominal = _safe_float(get_ups_realpower_nominal(), 0.0)
+    nominal = to_float(get_ups_realpower_nominal(), 0.0)
     return nominal if nominal is not None else 0.0
 
 
@@ -485,7 +479,7 @@ def get_metric_history(
     for row in rows:
         ts_ms = row['_timestamp_ms']
         for metric in metric_names:
-            value = _safe_float(extract_metric(row, metric))
+            value = to_float(extract_metric(row, metric))
             if value is None:
                 continue
             result[metric].append({'timestamp': ts_ms, 'value': value})
@@ -631,7 +625,7 @@ def build_energy_payload(
     for row in rows:
         ts = row['_timestamp']
         power = _compute_power_watts(row, nominal_default=nominal_default, target_id=target_id)
-        load = _safe_float(extract_metric(row, 'ups_load'))
+        load = to_float(extract_metric(row, 'ups_load'))
         if load is not None:
             loads.append(load)
 

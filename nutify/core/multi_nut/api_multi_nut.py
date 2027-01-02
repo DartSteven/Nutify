@@ -6,7 +6,7 @@ import json
 
 from flask import Blueprint, current_app, jsonify, request
 
-from core.auth import require_admin, require_auth_json
+from core.auth import require_admin, require_options_tab, require_auth_json
 from core.db.ups import db
 from core.logger import system_logger as system_logger
 from core.logger import web_logger as logger
@@ -36,6 +36,15 @@ from .storage import (
 )
 
 api_multi_nut = Blueprint('api_multi_nut', __name__, url_prefix='/api/multi-nut')
+
+_MAX_HOURS = 24 * 366 * 5
+_MAX_HISTORY_ROWS = 50000
+
+
+def _requested_hours() -> int:
+    """Return the requested period, within what the server can answer."""
+    return min(max(request.args.get('hours', type=int, default=24), 1), _MAX_HOURS)
+
 
 def _json_error(message: str, status: int = 400):
     return jsonify({'success': False, 'error': message}), status
@@ -87,7 +96,6 @@ def _collect_target_source_keys(target) -> tuple[list[str], str]:
         ups_name=target.ups_name,
         host=target.host,
         port=target.port,
-        command_path=target.command_path,
         timeout=8,
         target_id=target.id,
     )
@@ -270,7 +278,6 @@ def poll_now_route(target_id: int):
         ups_name=target.ups_name,
         host=target.host,
         port=target.port,
-        command_path=target.command_path,
         timeout=10,
         target_id=target.id,
     )
@@ -331,7 +338,7 @@ def renamer_catalog_route():
     )
 
 @api_multi_nut.route('/renamer/mappings', methods=['POST'])
-@require_admin
+@require_options_tab('renamer')
 def save_renamer_mappings_route():
     """Save canonical variable mappings for one target."""
     payload = request.get_json(silent=True) or {}
@@ -380,7 +387,7 @@ def delete_target_route(target_id: int):
 @require_auth_json
 def overview_route():
     """Return compact overview for all active targets."""
-    hours = request.args.get('hours', type=int, default=24)
+    hours = _requested_hours()
     data = list_targets_overview(hours=hours)
     return jsonify({'success': True, 'data': data})
 
@@ -388,8 +395,8 @@ def overview_route():
 @require_auth_json
 def history_route(target_id: int):
     """Return target history series payload."""
-    hours = request.args.get('hours', type=int, default=24)
-    limit = request.args.get('limit', type=int, default=5000)
+    hours = _requested_hours()
+    limit = min(max(request.args.get('limit', type=int, default=5000), 1), _MAX_HISTORY_ROWS)
     data = load_target_history(target_id, hours=hours, limit=limit)
     return jsonify({'success': True, 'data': data})
 
@@ -401,7 +408,7 @@ def dashboard_route(target_id: int):
     if not target:
         return _json_error('Target not found', 404)
 
-    hours = request.args.get('hours', type=int, default=24)
+    hours = _requested_hours()
     dashboard = build_target_dashboard(target_id, hours=hours)
 
     return jsonify(
@@ -419,7 +426,7 @@ def dashboard_route(target_id: int):
 @require_auth_json
 def report_route():
     """Return Multi-NUT report payload for one target or all targets."""
-    hours = request.args.get('hours', type=int, default=24)
+    hours = _requested_hours()
     scope = str(request.args.get('scope', 'selected') or 'selected').strip().lower()
     download = str(request.args.get('download', 'false') or 'false').strip().lower() == 'true'
 

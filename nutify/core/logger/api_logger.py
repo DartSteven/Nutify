@@ -4,7 +4,7 @@ Defines API endpoints and response handlers for this feature domain.
 """
 
 from flask import Blueprint, jsonify, request, current_app, send_file
-from core.auth import require_admin
+from core.auth import require_options_tab
 import os
 import re
 from datetime import datetime
@@ -18,7 +18,7 @@ logger = get_logger('options')
 api_logger = Blueprint('api_logger', __name__, url_prefix='/api/log')
 
 @api_logger.route('/settings', methods=['GET', 'POST'])
-@require_admin
+@require_options_tab('log')
 def update_log_setting():
     """Update and retrieve log settings"""
     if request.method == 'GET':
@@ -147,7 +147,7 @@ def update_log_setting():
         return jsonify(success=False, message=str(e)), 500
 
 @api_logger.route('/clear', methods=['POST'])
-@require_admin
+@require_options_tab('log')
 def clear_logs_api():
     """
     Clear log files for the specified log type.
@@ -160,7 +160,7 @@ def clear_logs_api():
     return jsonify(success=success, message=message)
 
 @api_logger.route('/download', methods=['GET'])
-@require_admin
+@require_options_tab('log')
 def download_logs_api():
     """
     Download filtered log files as a zip archive.

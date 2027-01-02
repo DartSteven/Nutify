@@ -70,16 +70,6 @@ def init_models(db_instance, timezone_getter=None):
         database_logger,
     )
 
-    # Load secret key from Flask config for password encryption
-    from flask import current_app
-    secret_key = current_app.config.get('SECRET_KEY')
-    if secret_key:
-        secret_key = secret_key.encode()
-        database_logger.info("🔑 Using secret key from environment variable for password encryption")
-    else:
-        database_logger.warning("⚠️ SECRET_KEY not set in Flask config; password encryption disabled")
-        secret_key = None
-    
     # Initialize UPSEvent model
     _models['UPSEvent'] = init_ups_event_model(Base)
     
@@ -92,10 +82,9 @@ def init_models(db_instance, timezone_getter=None):
     # Initialize UPSVariable model
     _models['UPSVariable'] = init_ups_variable_model(Base)
     
-    # Initialize MailConfig model with secret key for password encryption
+    # Initialize MailConfig model
     _models['MailConfig'] = init_mail_config_model(
-        Base, 
-        secret_key, 
+        Base,
         database_logger
     )
     
@@ -108,7 +97,6 @@ def init_models(db_instance, timezone_getter=None):
     # Initialize TelegramConfig model
     _models['TelegramConfig'] = init_telegram_config_model(
         Base,
-        secret_key,
         database_logger
     )
     

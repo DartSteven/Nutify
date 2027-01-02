@@ -16,8 +16,6 @@ import { loadMainPanelData } from './mainPanelData'
 import { RealtimeStreamChart, type RealtimeAxisConfig, type RealtimeSeriesConfig } from '../../components/RealtimeStreamChart'
 import { asNullableNumber } from '../../lib/utils/numbers'
 import {
-  asRecord,
-  convertUtcTimeToLocal,
   formatEventTime,
   formatEventType,
   formatMetricValue,
@@ -26,6 +24,7 @@ import {
   getAlertSeverity,
   getEventIcon,
 } from './mainPageSupport'
+import { asRecord } from '../../lib/utils/records'
 
 const PERFORMANCE_AXES: RealtimeAxisConfig[] = [
   { id: 'power-axis', position: 'left', title: 'Power (W)', color: '#00c853', min: 0, suggestedMax: 100 },
@@ -134,6 +133,7 @@ export function MainPage() {
   const events = panelData?.events ?? []
   const alerts = panelData?.alerts ?? []
   const schedules = panelData?.schedules ?? []
+  const unavailable = panelData?.unavailable
 
   return (
     <section className="dashboard-section main_dashboard_page">
@@ -221,7 +221,7 @@ export function MainPage() {
           </div>
           <div id="recentEvents" className="recent-events-panel">
             {!events.length ? (
-              <div className="no-events">No recent events</div>
+              <div className="no-events">{unavailable?.events ? 'Not available' : 'No recent events'}</div>
             ) : (
               <div className="events-matrix-wrapper">
                 <table className="events-matrix-table">
@@ -271,7 +271,7 @@ export function MainPage() {
           <div id="activeAlerts" className="alerts-list">
             <div className="alerts-section">
               {!alerts.length ? (
-                <div className="no-alerts">No active alerts</div>
+                <div className="no-alerts">{unavailable?.alerts ? 'Not available' : 'No active alerts'}</div>
               ) : (
                 <div className="alerts-matrix-wrapper">
                   <table className="alerts-matrix-table">
@@ -332,13 +332,13 @@ export function MainPage() {
               <div className="section-header"><i className="fas fa-calendar" /> Active Schedules</div>
               <div className="schedules-grid">
                 {!schedules.length ? (
-                  <div className="no-schedules">No active schedules</div>
+                  <div className="no-schedules">{unavailable?.schedules ? 'Not available' : 'No active schedules'}</div>
                 ) : (
                   schedules.map((schedule) => (
                     <div key={schedule.id} className="schedule-item">
                       <div className="schedule-icon"><i className="fas fa-clock" /></div>
                       <div className="schedule-content">
-                        <div className="schedule-title">{convertUtcTimeToLocal(schedule.time, timezone)}</div>
+                        <div className="schedule-title">{schedule.time}</div>
                         <div className="schedule-days">{formatScheduleDays(schedule.days)}</div>
                         <div className="schedule-reports">{schedule.reports.join(', ')}</div>
                       </div>

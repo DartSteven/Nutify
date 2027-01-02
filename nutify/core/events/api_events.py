@@ -7,7 +7,9 @@ from ..logger import web_logger as logger
 from ..upsmon import handle_nut_event, get_events_table, acknowledge_event, get_event_history
 from ..db.ups import data_lock, db
 from ..multi_nut.target_scope import apply_target_scope, resolve_settings_target_id
+from ..settings import get_target_timezone
 from .callback_token import get_configured_event_api_token
+from .event_search import count_events, find_events
 
 
 def _configured_event_api_token() -> str:
@@ -110,6 +112,27 @@ def register_api_routes(app):
         except Exception as e:
             logger.error(f"Error getting NUT history: {str(e)}")
             return jsonify([]), 200  # Returns an empty list in case of error
+
+    @app.route('/api/events/search')
+    def search_events_route():
+        """Return one filtered page of events and the counters of all of them."""
+        target_id = _resolve_target_scope_id()
+        types = [code for code in request.args.get('types', '').split(',') if code.strip()]
+        try:
+            return jsonify({
+                'success': True,
+                **find_events(
+                    target_id,
+                    types=types,
+                    hours=request.args.get('hours', type=int),
+                    offset=request.args.get('offset', 0, type=int),
+                    limit=request.args.get('limit', 50, type=int),
+                ),
+                'stats': count_events(target_id, get_target_timezone(target_id)),
+            })
+        except Exception:
+            logger.exception("Could not search the events")
+            return jsonify({'success': False, 'message': 'Could not read the events'}), 500
 
     @app.route('/api/table/events', methods=['GET', 'POST'])
     def get_events_table_route():

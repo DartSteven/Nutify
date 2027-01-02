@@ -5,19 +5,9 @@
  */
 
 import { formatChartAxisTimestamp } from '../../lib/utils/chartDateTime'
-import { asNullableNumber, asNumber } from '../../lib/utils/numbers'
-
-export type Point = {
-  timestamp: number
-  value: number
-}
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
-}
+import { parseHistorySeries, type Point } from '../../lib/utils/measures'
+import { asNullableNumber } from '../../lib/utils/numbers'
+import { asRecord } from '../../lib/utils/records'
 
 export function parseHasHourData(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') {
@@ -55,25 +45,6 @@ export function lastPositiveValue(points: Array<{ value: number }>): number | nu
   return null
 }
 
-function parseHistorySeries(value: unknown): Point[] {
-  if (!Array.isArray(value)) {
-    return []
-  }
-  return value
-    .map((item) => {
-      const row = asRecord(item)
-      return {
-        timestamp: asNumber(row.timestamp),
-        value: asNumber(row.value),
-      }
-    })
-    .filter((point) => point.timestamp > 0)
-}
-
-export function parseMetricsPayload(payload: unknown): Record<string, unknown> {
-  return asRecord(asRecord(payload).data)
-}
-
 export function parseHistoryPayload(payload: unknown): Record<string, Point[]> {
   const source = asRecord(asRecord(payload).data)
   return {
@@ -96,38 +67,4 @@ export function metricCurrent(metrics: Record<string, unknown>, history: Record<
     return 0
   }
   return values[values.length - 1].value
-}
-
-export function buildHistoryQuery(period: {
-  mode: 'realtime' | 'today' | 'day' | 'range'
-  selectedDate: string
-  rangeFrom: string
-  rangeTo: string
-  fromTime: string
-  toTime: string
-}, realtimeWindow: { fromTime: string; toTime: string }) {
-  const params = new URLSearchParams()
-
-  if (period.mode === 'realtime') {
-    params.set('period', 'realtime')
-    params.set('from_time', realtimeWindow.fromTime)
-    params.set('to_time', realtimeWindow.toTime)
-    return params
-  }
-
-  if (period.mode === 'day') {
-    params.set('period', 'day')
-    params.set('selected_day', period.selectedDate)
-    return params
-  }
-
-  if (period.mode === 'range') {
-    params.set('period', 'range')
-    params.set('from_time', period.rangeFrom)
-    params.set('to_time', period.rangeTo)
-    return params
-  }
-
-  params.set('period', 'today')
-  return params
 }

@@ -54,18 +54,21 @@ services:
       SSL_ENABLED: "false"      # Set true only after mounting valid TLS files.
       # Optional comma-separated exact reverse-proxy origins; wildcards fail.
       SOCKETIO_ALLOWED_ORIGINS: ${SOCKETIO_ALLOWED_ORIGINS:-}
+      # Set "true" only to let tools read /api/data/all without signing in.
+      PUBLIC_UPS_DATA_API: "false"
 
-    # Explicit external resolvers used by provider APIs and remote NUT hosts.
-    dns:
-      - 1.1.1.1 # Cloudflare DNS.
-      - 8.8.8.8 # Google Public DNS fallback.
+    # Name resolution follows the Docker host, so local names such as "nas.lan" work.
+    # Remove the "#" below only to force specific resolvers.
+    # dns:
+    #   - 192.0.2.53
     dns_opt:
       - timeout:2 # Seconds allowed for each DNS attempt.
       - attempts:2 # Number of attempts before the query fails.
 
     # Host-to-container ports. Quote mappings to avoid YAML number parsing.
     ports:
-      - "3493:3493" # NUT upsd endpoint for authorized network clients.
+      # Remove the "#" only when other machines read this UPS (network server mode).
+      # - "3493:3493"
       - "5050:5050" # Nutify HTTP application and setup wizard.
       - "443:443"   # Nutify HTTPS endpoint when SSL_ENABLED=true.
 

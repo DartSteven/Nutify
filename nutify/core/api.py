@@ -3,9 +3,8 @@
 Implements core runtime logic and helpers used by this feature.
 """
 
-from flask import jsonify, request, current_app
+from flask import jsonify, request
 import json
-import ipaddress
 from .db.ups import get_ups_data, get_ups_model, create_static_model
 from .mail import (
     register_mail_api_routes
@@ -13,11 +12,11 @@ from .mail import (
 from .events.api_events import register_api_routes as register_events_api_routes
 import os
 from datetime import datetime
+from core.db.ups.utils import utc_to_local
 from core.logger import web_logger as logger
 from .upscmd.api_upscmd import register_api_routes as register_upscmd_api_routes
 from .upsrw.api_upsrw import register_api_routes as register_upsrw_api_routes
 from .infoapi import register_api_routes as register_infoapi_routes
-from flask_socketio import emit
 logger.info("�� Initializing api")
 
 
@@ -271,83 +270,11 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'error': str(e)}), 500
 
-    @app.route('/internal/ws_event', methods=['POST'])
-    def internal_ws_event():
-        """
-        Internal endpoint to receive events from non-Flask components and
-        forward them to WebSocket clients.
-        
-        This allows components like the ConnectionMonitor to send events
-        to the frontend without directly accessing the WebSocket.
-        """
-        try:
-            remote_ip = str(request.remote_addr or '').strip()
-            forwarded_ip = str(request.headers.get('X-Forwarded-For') or '').strip()
-
-            # Internal callers connect directly. A forwarding header means that the request came
-            # through a proxy, and its content can be chosen by the client.
-            try:
-                trusted_local = not forwarded_ip and ipaddress.ip_address(remote_ip).is_loopback
-            except ValueError:
-                trusted_local = False
-
-            if not trusted_local:
-                current_app.logger.warning(
-                    "Rejected non-local /internal/ws_event request from remote_addr=%s forwarded_for=%s",
-                    remote_ip,
-                    forwarded_ip or '-',
-                )
-                return jsonify({"success": False, "message": "Forbidden"}), 403
-
-            data = request.json
-            if not data:
-                return jsonify({"success": False, "message": "No data provided"}), 400
-            
-            event_type = data.get('event')
-            if not event_type:
-                return jsonify({"success": False, "message": "No event type provided"}), 400
-            
-            # Log the received event
-            current_app.logger.info(f"Received internal event: {event_type}")
-            
-            # For USB disconnect events, emit a special event
-            if event_type == 'usb_disconnect':
-                # Add the usb_disconnect flag to data
-                data['is_usb_disconnect'] = True
-                
-                # Emit via WebSocket
-                emit('usb_disconnect', data, namespace='/', broadcast=True)
-                
-                # Also emit as a regular cache update with the flag set
-                emit('cache_update', data, namespace='/', broadcast=True)
-                
-                current_app.logger.info("Forwarded USB disconnect event to WebSocket clients")
-            else:
-                # For other events, just forward them as is
-                emit(event_type, data, namespace='/', broadcast=True)
-                
-            return jsonify({"success": True}), 200
-            
-        except Exception as e:
-            current_app.logger.error(f"Error processing internal event: {str(e)}")
-            return jsonify({"success": False, "message": str(e)}), 500
-
     return app
 
-def format_datetime_tz(dt):
-    """
-    Format datetime with timezone.
-    
-    Note: This function should be called within a Flask request context.
-    """
-    if dt is None:
-        return None
-    # Get timezone from Flask current_app
-    from flask import current_app
-    tz = current_app.CACHE_TIMEZONE
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=tz)
-    return dt
+def format_datetime_tz(value):
+    """Return a stored UTC time in the timezone of the application."""
+    return None if value is None else utc_to_local(value)
 
 def get_realpower_hrs(dynamic_data):
     """Helper function to calculate ups_realpower_hrs if not present"""

@@ -4,6 +4,8 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
+import { asRecord } from '../../lib/utils/records'
+
 export type CommandApiItem = {
   name: string
   description: string
@@ -27,13 +29,6 @@ export const DEFAULT_STATS: CommandStats = {
   total: 0,
   successful: 0,
   failed: 0,
-}
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
 }
 
 export function asArray(value: unknown): unknown[] {

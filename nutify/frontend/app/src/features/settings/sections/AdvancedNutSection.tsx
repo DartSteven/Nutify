@@ -103,6 +103,7 @@ export function AdvancedNutSection() {
 
   const files = useMemo(() => normalizeFiles(filesQuery.data), [filesQuery.data])
   const config = useMemo(() => normalizeConfig(configQuery.data), [configQuery.data])
+  const editorReady = Boolean(selectedFile) && configQuery.isSuccess
   const docsRows = useMemo(() => normalizeDocs(docsQuery.data), [docsQuery.data])
   const targets = targetsQuery.data ?? []
 
@@ -149,8 +150,14 @@ export function AdvancedNutSection() {
   })
 
   const restartMutation = useMutation({
-    mutationFn: restartAdvancedNutServices,
-    onSuccess: () => setPrimaryAlert({ tone: 'success', message: 'NUT services restarted successfully.' }),
+    mutationFn: async () => {
+      if (editorReady && editorValue !== config.content) {
+        await saveAdvancedNutConfig(selectedFile, editorValue)
+      }
+      await restartAdvancedNutServices()
+    },
+    onSuccess: () => setPrimaryAlert({ tone: 'success', message: 'Configuration saved and NUT services restarted.' }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['settings', 'advanced', 'config', selectedFile] }),
     onError: (error: unknown) =>
       setPrimaryAlert({ tone: 'danger', message: error instanceof Error ? error.message : 'Restart failed' }),
   })
@@ -200,6 +207,15 @@ export function AdvancedNutSection() {
 
   const invalidateTargets = async () => {
     await queryClient.invalidateQueries({ queryKey: ['settings', 'advanced', 'targets'] })
+  }
+
+  const runFleetAction = async (action: () => Promise<unknown>, fallback: string) => {
+    try {
+      await action()
+    } catch (error) {
+      setFleetAlert({ tone: 'danger', message: error instanceof Error ? error.message : fallback })
+    }
+    await invalidateTargets()
   }
 
   const onSaveTarget = async () => {
@@ -318,8 +334,7 @@ export function AdvancedNutSection() {
     if (!confirmAction(`Delete target "${targetName}"? Stored snapshots for this target will also be removed.`)) {
       return
     }
-    await deleteTarget(targetId)
-    await invalidateTargets()
+    await runFleetAction(() => deleteTarget(targetId), 'Delete failed')
   }
 
   const toggleClockFormat = () => {
@@ -404,12 +419,17 @@ export function AdvancedNutSection() {
       <AdvancedPrimaryPanel
         active={activeSection === 'primary'}
         primaryCollapsed={primaryCollapsed}
-        primaryAlert={primaryAlert}
+        primaryAlert={
+          configQuery.isError
+            ? { tone: 'danger', message: `Could not load ${selectedFile}: ${configQuery.error.message}` }
+            : primaryAlert
+        }
         selectedFile={selectedFile}
         files={files}
         config={config}
         docsRows={docsRows}
         editorValue={editorValue}
+        editorReady={editorReady}
         savePending={saveConfigMutation.isPending}
         restartPending={restartMutation.isPending}
         onToggleCollapsed={() => setPrimaryCollapsed((current) => !current)}
@@ -465,28 +485,28 @@ export function AdvancedNutSection() {
               }
             })
           } catch {
-            // Keep default target form timezone/currency when scoped config is unavailable.
+            setFleetAlert({
+              tone: 'danger',
+              message: 'The time zone and currency of this target could not be read. Check them before saving.',
+            })
           }
         }}
         onToggleTarget={async (targetId, enabled) => {
-          await toggleTarget(targetId, enabled)
-          await invalidateTargets()
+          await runFleetAction(() => toggleTarget(targetId, enabled), 'Could not change the target state')
         }}
         onSetPrimaryTarget={async (targetId) => {
-          await setPrimaryTarget(targetId)
-          await invalidateTargets()
+          await runFleetAction(() => setPrimaryTarget(targetId), 'Could not set the primary target')
         }}
         onPollTargetNow={async (targetId) => {
-          await pollTargetNow(targetId)
-          await invalidateTargets()
+          await runFleetAction(() => pollTargetNow(targetId), 'Polling failed')
         }}
         onDownloadNotifyCmdScript={async (target) => {
-          const destinationIp = window.location.hostname || ''
-          await downloadNotifyCmdScript(target.id, destinationIp)
-          setFleetAlert({
-            tone: 'success',
-            message: `Script downloaded for target "${target.name}".`,
-          })
+          try {
+            await downloadNotifyCmdScript(target.id, window.location.hostname || '')
+            setFleetAlert({ tone: 'success', message: `Script downloaded for target "${target.name}".` })
+          } catch (error) {
+            setFleetAlert({ tone: 'danger', message: error instanceof Error ? error.message : 'Download failed' })
+          }
         }}
         onDeleteTarget={onDeleteTarget}
       />

@@ -202,14 +202,12 @@ class LoginAuth:
 
     @classmethod
     def is_login_configured(cls) -> bool:
-        """Check if login system has been configured with at least one active user"""
-        try:
-            return cls.query.filter_by(is_active=True).count() > 0
-        except Exception as e:
-            # If table doesn't exist or query fails, login is not configured
-            if logger:
-                logger.debug(f"🔐 Login configuration check failed (table may not exist): {str(e)}")
-            return False
+        """Return True when at least one active user exists.
+
+        Database errors are raised: callers must not confuse an outage with a
+        fresh installation.
+        """
+        return cls.query.filter_by(is_active=True).count() > 0
 
     @classmethod
     def create_user(cls, username: str, password: str, role: str = 'user', is_admin: bool = False) -> 'LoginAuth':

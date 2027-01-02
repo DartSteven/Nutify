@@ -76,7 +76,7 @@ def register_api_routes(app):
             return jsonify({
                 'success': False,
                 'error': str(e)
-            })
+            }), 500
             
     @app.route('/api/upsrw/history/<variable>')
     @require_auth_json
@@ -94,7 +94,7 @@ def register_api_routes(app):
             return jsonify({
                 'success': False,
                 'error': str(e)
-            })
+            }), 500
         
     @app.route('/api/upsrw/clear-history', methods=['POST'])
     @require_admin
@@ -112,6 +112,6 @@ def register_api_routes(app):
             return jsonify({
                 'success': False,
                 'error': str(e)
-            })
+            }), 500
     
     return app 

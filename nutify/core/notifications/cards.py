@@ -7,6 +7,7 @@ from typing import Any, Dict, Optional
 
 from .event_types import normalize_event_code
 from .status_catalog import STATUS_EVENT_CATALOG
+from core.numbers_util import to_float
 
 
 EVENT_CATALOG: Dict[str, Dict[str, Any]] = {
@@ -104,13 +105,6 @@ EVENT_CATALOG: Dict[str, Dict[str, Any]] = {
 }
 
 
-def _safe_float(value: Any) -> Optional[float]:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _severity_status(event_code: str, metrics: Dict[str, Any]) -> str:
     if event_code == 'ONLINE':
         return 'ONLINE'
@@ -175,14 +169,14 @@ def _event_details(event_code: str, reason: str) -> list[str]:
 
 def _metrics_payload(metrics: Dict[str, Any]) -> Dict[str, Any]:
     return {
-        'batteryPercent': _safe_float(metrics.get('battery_charge')),
-        'runtimeSeconds': _safe_float(metrics.get('battery_runtime')),
-        'loadPercent': _safe_float(metrics.get('ups_load')),
-        'realPowerWatts': _safe_float(metrics.get('ups_realpower')),
-        'inputVoltage': _safe_float(metrics.get('input_voltage')),
-        'outputVoltage': _safe_float(metrics.get('output_voltage')),
-        'batteryVoltage': _safe_float(metrics.get('battery_voltage')),
-        'temperatureC': _safe_float(metrics.get('battery_temperature') or metrics.get('ups_temperature')),
+        'batteryPercent': to_float(metrics.get('battery_charge')),
+        'runtimeSeconds': to_float(metrics.get('battery_runtime')),
+        'loadPercent': to_float(metrics.get('ups_load')),
+        'realPowerWatts': to_float(metrics.get('ups_realpower')),
+        'inputVoltage': to_float(metrics.get('input_voltage')),
+        'outputVoltage': to_float(metrics.get('output_voltage')),
+        'batteryVoltage': to_float(metrics.get('battery_voltage')),
+        'temperatureC': to_float(metrics.get('battery_temperature') or metrics.get('ups_temperature')),
     }
 
 

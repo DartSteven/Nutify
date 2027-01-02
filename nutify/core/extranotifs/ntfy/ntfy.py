@@ -121,21 +121,6 @@ class NtfyNotifier:
             # Prepare auth
             auth = None
             if self.use_auth and self.username and self.password:
-                # If the password is asterisks, we need to get the real password from the database
-                if self.password == '********':
-                    # Get the real password from the database
-                    from app import db
-                    from core.extranotifs.ntfy.db import get_ntfy_model
-                    
-                    NtfyConfig = get_ntfy_model() or db.ModelClasses.NtfyConfig
-                    config_id = self.config.get('id')
-                    
-                    if config_id:
-                        config = NtfyConfig.query.get(config_id)
-                        if config and config.password:
-                            self.password = config.password
-                
-                # Set auth tuple with username and password
                 auth = (self.username, self.password)
             
             # Send notification
@@ -349,9 +334,9 @@ def send_event(notifier, target, title, message, event, priority=None, image_byt
 
 
 def replay_event(row, payload, stamp):
-    from .db import get_config_for_event
+    from .db import store
 
-    config = get_config_for_event(row['event'], target_id=row['target'], strict=True)
+    config = store.get_event_config(row['event'], target_id=row['target'], strict=True)
     notifier = NtfyNotifier(config) if config else None
     if not notifier or _route(notifier) != row['destination']:
         return {'skipped': True, 'message': 'ntfy route changed'}
@@ -373,10 +358,10 @@ def send_event_notification(event_type, message, target_id=None, notification_ca
         dict: Response with success status
     """
     try:
-        from core.extranotifs.ntfy.db import get_config_for_event
+        from core.extranotifs.ntfy.db import store
 
         normalized_event = normalize_event_code(event_type)
-        config = get_config_for_event(normalized_event, target_id=target_id)
+        config = store.get_event_config(normalized_event, target_id=target_id)
         if not config:
             logger.debug("No Ntfy configuration enabled for event %s target_id=%s", normalized_event, target_id)
             return {"success": False, "skipped": True, "message": f"No configuration enabled for {normalized_event}"}

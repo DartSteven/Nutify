@@ -17,7 +17,9 @@ export function formatMinMax(
   divisor = 1,
 ): string {
   const values = [stats?.min, stats?.max, live].filter((value): value is number => typeof value === 'number' && value > 0)
-  const low = values.length ? Math.min(...values) : 0
-  const high = values.length ? Math.max(...values) : 0
-  return `Min ${(low / divisor).toFixed(1)}${unit} | Max ${(high / divisor).toFixed(1)}${unit}`
+  if (!values.length) {
+    return ''
+  }
+  const text = (value: number) => `${(value / divisor).toFixed(1)}${unit}`
+  return `Min ${text(Math.min(...values))} | Max ${text(Math.max(...values))}`
 }

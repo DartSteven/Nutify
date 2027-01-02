@@ -6,26 +6,31 @@ so that endpoints are not left public by omission.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
 
 from flask import jsonify, request
 
 from . import (
+    current_user_has_options_tab,
     current_user_has_permission,
     is_admin,
     is_auth_disabled,
     is_authenticated,
     is_login_configured,
 )
+from .api_policy import AccessRule, resolve_access
 
 
 _PUBLIC_ALWAYS_PATHS = frozenset(
     {
         '/api/frontend/bootstrap',
         '/api/nut_event',
-        '/api/data/all',
     }
 )
+
+# Live UPS data, public only when PUBLIC_UPS_DATA_API is enabled.
+_OPTIONAL_PUBLIC_PATH = '/api/data/all'
 
 _SETUP_BOOTSTRAP_PATHS = frozenset(
     {
@@ -44,51 +49,6 @@ _GUARDED_PREFIXES = (
     '/nut_config/api/',
 )
 
-_ADMIN_ONLY_PREFIXES = (
-    '/api/advanced/',
-    '/api/nut/',
-    '/api/log/',
-    '/api/options/database/',
-    '/api/options/logs',
-    '/api/database/',
-    '/api/settings/mail',
-    '/api/logs/',
-    '/api/ntfy/',
-    '/api/telegram/',
-    '/api/webhook/',
-    '/api/notifications/',
-    '/nut_config/api/',
-)
-
-_ADMIN_ONLY_EXACT = frozenset(
-    {
-        '/api/restart',
-        '/api/settings',
-        '/api/settings/reload',
-        '/api/settings/log',
-        '/api/device/profile',
-        '/api/energy/tariff',
-        '/api/upsrw/set',
-        '/api/upsrw/clear-history',
-        '/api/logs',
-    }
-)
-
-
-# Sections whose API needs the same permission as their page.
-_PERMISSION_PREFIXES = {
-    '/api/upscmd/': 'command',
-}
-
-
-def _required_permission(path: str) -> str | None:
-    normalized = str(path or '').strip()
-    for prefix, permission in _PERMISSION_PREFIXES.items():
-        if normalized.startswith(prefix):
-            return permission
-    return None
-
-
 def _is_guarded_path(path: str) -> bool:
     normalized = str(path or '').strip()
     if not normalized:
@@ -105,56 +65,55 @@ def _is_setup_bootstrap_path(path: str) -> bool:
     return normalized.startswith(_SETUP_BOOTSTRAP_PREFIXES)
 
 
-def _is_admin_only_path(path: str, methods: Iterable[str] | None = None) -> bool:
-    normalized = str(path or '').strip()
-    if not normalized:
-        return False
+def _is_public_path(path: str) -> bool:
+    if path == _OPTIONAL_PUBLIC_PATH:
+        return os.getenv('PUBLIC_UPS_DATA_API', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+    return path in _PUBLIC_ALWAYS_PATHS
 
-    if normalized in _ADMIN_ONLY_EXACT:
-        return True
-    if normalized.startswith(_ADMIN_ONLY_PREFIXES):
-        return True
 
-    method_set = {str(method or '').upper() for method in (methods or ())}
-    if normalized == '/api/options/options-from-initial-setup':
-        return bool(method_set - {'', 'GET', 'HEAD', 'OPTIONS'})
-
-    return False
+def _denial_message(rule: AccessRule) -> str | None:
+    """Return why the current user may not use the rule, or None when allowed."""
+    if rule.kind == 'admin' and not is_admin():
+        return 'Admin privileges required'
+    if rule.kind == 'permission' and not current_user_has_permission(rule.names[0]):
+        return f'Permission required: {rule.names[0]}'
+    if rule.kind == 'tab' and not current_user_has_options_tab(*rule.names):
+        return f"Settings tab required: {' or '.join(rule.names)}"
+    return None
 
 
 def classify_route_access(path: str, methods: Iterable[str] | None):
     """Return access metadata inferred from centralized guard rules."""
     normalized_path = str(path or '').strip()
-    normalized_methods = {str(method or '').upper() for method in (methods or ())}
 
-    if normalized_path in _PUBLIC_ALWAYS_PATHS:
+    if _is_public_path(normalized_path):
         if normalized_path == '/api/nut_event':
             return (
                 'token',
                 'Token: X-Nutify-Token',
                 'Requires callback token header and rejects unsigned callbacks',
             )
-        return ('public', 'Public', 'Required for pre-login frontend bootstrap flow')
+        return ('public', 'Public', 'Available without signing in')
 
-    if _is_guarded_path(normalized_path):
-        if _is_admin_only_path(normalized_path, normalized_methods):
-            return ('admin', 'Admin only', 'Requires authenticated admin session')
-        permission = _required_permission(normalized_path)
-        if permission:
-            return (
-                'permission',
-                f'Permission: {permission}',
-                'Requires authenticated user with page permission',
-            )
-        if _is_setup_bootstrap_path(normalized_path):
-            return (
-                'session',
-                'Private (session)',
-                'Public only during first setup, then protected by authenticated session',
-            )
-        return ('session', 'Private (session)', 'Requires authenticated user session')
+    if not _is_guarded_path(normalized_path):
+        return None
 
-    return None
+    rule = resolve_access(normalized_path, methods)
+    if rule.kind == 'admin':
+        return ('admin', 'Admin only', 'Requires authenticated admin session')
+    if rule.kind == 'permission':
+        return (
+            'permission',
+            f'Permission: {rule.names[0]}',
+            'Requires authenticated user with page permission',
+        )
+    if rule.kind == 'tab':
+        return (
+            'permission',
+            f"Settings tab: {' or '.join(rule.names)}",
+            'Requires an administrator or a user who was granted this settings tab',
+        )
+    return ('session', 'Private (session)', 'Requires authenticated user session')
 
 
 def register_api_request_guard(app):
@@ -165,17 +124,13 @@ def register_api_request_guard(app):
     @app.before_request
     def _enforce_api_security():
         request_path = str(request.path or '').strip()
-        if not _is_guarded_path(request_path):
-            return None
-
-        if request_path in _PUBLIC_ALWAYS_PATHS:
+        if not _is_guarded_path(request_path) or _is_public_path(request_path):
             return None
 
         if is_auth_disabled():
             return None
 
-        login_ready = is_login_configured()
-        if not login_ready:
+        if not is_login_configured():
             if _is_setup_bootstrap_path(request_path):
                 return None
             return jsonify({'error': 'Login system not configured'}), 503
@@ -183,14 +138,9 @@ def register_api_request_guard(app):
         if not is_authenticated():
             return jsonify({'error': 'Authentication required'}), 401
 
-        if _is_admin_only_path(request_path, {request.method}):
-            if not is_admin():
-                return jsonify({'error': 'Admin privileges required'}), 403
-
-        permission = _required_permission(request_path)
-        if permission and not current_user_has_permission(permission):
-            return jsonify({'error': f'Permission required: {permission}'}), 403
-
+        denial = _denial_message(resolve_access(request_path, {request.method}))
+        if denial:
+            return jsonify({'error': denial}), 403
         return None
 
     app.extensions['nutify_api_guard_initialized'] = True

@@ -9,17 +9,24 @@ import {
   formatCsvTimestamp,
   spansMultipleLocalDates,
 } from '../../lib/utils/chartDateTime'
-
-export type BatteryPoint = {
-  timestamp: number
-  value: number
-}
+import { parseHistorySeries, type Point } from '../../lib/utils/measures'
+import { asRecord } from '../../lib/utils/records'
 
 export type BatteryHistoryPayload = {
-  charge: BatteryPoint[]
-  runtime: BatteryPoint[]
-  voltage: BatteryPoint[]
-  temperature: BatteryPoint[]
+  charge: Point[]
+  runtime: Point[]
+  voltage: Point[]
+  temperature: Point[]
+}
+
+export function parseHistoryPayload(payload: unknown): BatteryHistoryPayload {
+  const source = asRecord(asRecord(payload).data)
+  return {
+    charge: parseHistorySeries(source.battery_charge),
+    runtime: parseHistorySeries(source.battery_runtime),
+    voltage: parseHistorySeries(source.battery_voltage),
+    temperature: parseHistorySeries(source.battery_temperature),
+  }
 }
 
 export function buildBatteryCombinedSeries(history: BatteryHistoryPayload) {

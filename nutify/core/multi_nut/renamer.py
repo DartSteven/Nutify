@@ -9,6 +9,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 from core.db.ups import db
 from core.db.ups.models import DYNAMIC_FIELDS, STATIC_FIELDS
 from core.logger import system_logger as logger
+from core.numbers_util import to_float_or_same
 
 
 CANONICAL_EXTRA_FIELDS = {
@@ -46,13 +47,6 @@ _DISTINGUISHING_TOKENS = {
     'efficiency', 'power', 'realpower', 'humidity', 'uptime', 'count',
     'battery', 'input', 'output', 'ambient', 'outlet', 'driver',
 }
-
-
-def _safe_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return value
 
 
 def dot_to_canonical(dot_key: str) -> str:
@@ -332,7 +326,7 @@ def canonicalize_payload(
 
     canonical_payload: Dict[str, object] = {}
     for key, value in raw_payload.items():
-        canonical_payload[dot_to_canonical(key)] = _safe_float(value)
+        canonical_payload[dot_to_canonical(key)] = to_float_or_same(value)
 
     if target_id is None:
         return canonical_payload
@@ -341,7 +335,7 @@ def canonicalize_payload(
     for canonical_key, source_key in manual_mapping.items():
         resolved, value = _resolve_value_from_source(source_key, raw_payload)
         if resolved:
-            canonical_payload[canonical_key] = _safe_float(value)
+            canonical_payload[canonical_key] = to_float_or_same(value)
 
     if not include_auto_suggestion:
         return canonical_payload
@@ -356,7 +350,7 @@ def canonicalize_payload(
             continue
         resolved, value = _resolve_value_from_source(source_key, raw_payload)
         if resolved:
-            canonical_payload[canonical_key] = _safe_float(value)
+            canonical_payload[canonical_key] = to_float_or_same(value)
 
     return canonical_payload
 

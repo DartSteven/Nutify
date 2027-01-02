@@ -115,9 +115,3 @@ export function isAttentionStatus(status: string | null | undefined): boolean {
   return warningMarkers.some((marker) => normalized.includes(marker))
 }
 
-export function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
-}

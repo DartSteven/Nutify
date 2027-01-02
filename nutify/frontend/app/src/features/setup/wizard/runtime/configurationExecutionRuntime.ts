@@ -95,10 +95,12 @@ export function registerConfigurationExecutionRuntime(ctx) {
           if (output && output !== 'Connection successful') {
             output = `<div class="ups-data">${output.split('\n').map((line) => {
               if (line.includes(':')) {
-                const [key, value] = line.split(':', 2)
-                return `<div class="ups-data-item"><strong>${key.trim()}:</strong> ${value.trim()}</div>`
+                const separator = line.indexOf(':')
+                const key = ctx.actions.escapeHtml(line.slice(0, separator).trim())
+                const value = ctx.actions.escapeHtml(line.slice(separator + 1).trim())
+                return `<div class="ups-data-item"><strong>${key}:</strong> ${value}</div>`
               }
-              return line
+              return ctx.actions.escapeHtml(line)
             }).join('')}</div>`
           }
           ctx.actions.openModal(true, 'Configuration test successful!', output, nominalPower)
@@ -114,7 +116,7 @@ export function registerConfigurationExecutionRuntime(ctx) {
         }
         ctx.actions.openModal(false, 'Configuration test failed', errorMessage)
         testResult.classList.remove('hidden')
-        testResult.innerHTML = `<div class="alert alert-error"><i class="fas fa-times-circle"></i> Configuration test failed:<br>${errorMessage.replace(/\n/g, '<br>')}</div>`
+        testResult.innerHTML = `<div class="alert alert-error"><i class="fas fa-times-circle"></i> Configuration test failed:<br>${ctx.actions.escapeHtml(errorMessage).replace(/\n/g, '<br>')}</div>`
         elements.saveBtn.classList.add('hidden')
       })
       .catch((error) => {
@@ -280,11 +282,11 @@ export function registerConfigurationExecutionRuntime(ctx) {
         listen_address: document.getElementById('listen_address').value.trim() || '0.0.0.0',
         listen_port: document.getElementById('listen_port').value.trim() || '3493',
         admin_user: document.getElementById('nut_admin_user').value.trim() || 'admin',
-        admin_password: document.getElementById('nut_admin_password').value.trim() || 'adminpass',
+        admin_password: document.getElementById('nut_admin_password').value.trim(),
         upsc_command: 'upsc',
         upscmd_command: 'upscmd',
         upscmd_user: document.getElementById('nut_admin_user').value.trim() || 'admin',
-        upscmd_password: document.getElementById('nut_admin_password').value.trim() || 'adminpass',
+        upscmd_password: document.getElementById('nut_admin_password').value.trim(),
       }
     } else if (state.selectedMode === 'netclient') {
       if (state.selectedProfile === 'multi') {

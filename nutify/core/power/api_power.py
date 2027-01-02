@@ -24,6 +24,7 @@ from .power import (
     get_power_history,
 )
 from .outlet_groups import build_outlet_group_payload
+from core.numbers_util import to_float, to_float_or_zero
 
 logger.info("💪 Initializing power API routes")
 
@@ -41,13 +42,6 @@ TARGET_POWER_HISTORY_METRICS = (
     'ups_power',
     'input_voltage',
 )
-
-
-def _safe_float(value, default=0.0):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _legacy_realtime_window(tz, minutes=5):
@@ -77,7 +71,7 @@ def _build_target_power_metrics(target_id):
         result['ups_realpower'] = result['ups_power']
 
     if 'ups_realpower_nominal' not in result:
-        result['ups_realpower_nominal'] = _safe_float(get_ups_realpower_nominal(), 0.0)
+        result['ups_realpower_nominal'] = to_float_or_zero(get_ups_realpower_nominal())
 
     # Keep behavior aligned with legacy API: expose ups_realpower only.
     if 'ups_power' in result:
@@ -100,7 +94,7 @@ def _calculate_total_energy_wh(points):
             previous = current
             continue
         delta_hours = min(delta_hours, 1.0 / 3.0)
-        total += max(0.0, _safe_float(previous.get('value'))) * delta_hours
+        total += max(0.0, to_float_or_zero(previous.get('value'))) * delta_hours
         previous = current
     return total
 
@@ -131,13 +125,13 @@ def _build_target_power_stats(target_id, period='day', from_time=None, to_time=N
         }
         current_value = metric_summary.get('current', 0.0)
         if metric in latest_metrics:
-            current_value = _safe_float(latest_metrics.get(metric), current_value)
+            current_value = to_float(latest_metrics.get(metric), current_value)
 
         stats[metric] = {
-            'min': _safe_float(metric_summary.get('min')),
-            'max': _safe_float(metric_summary.get('max')),
-            'avg': _safe_float(metric_summary.get('avg')),
-            'current': _safe_float(current_value),
+            'min': to_float_or_zero(metric_summary.get('min')),
+            'max': to_float_or_zero(metric_summary.get('max')),
+            'avg': to_float_or_zero(metric_summary.get('avg')),
+            'current': to_float_or_zero(current_value),
             'available': bool(metric_summary.get('available')) or metric in latest_metrics,
         }
 
@@ -389,6 +383,6 @@ def register_api_routes(app):
             
         except Exception as e:
             logger.error(f"Error checking for hour data: {str(e)}")
-            return jsonify({'has_data': False, 'error': str(e)})
+            return jsonify({'has_data': False, 'error': str(e)}), 500
 
     return app 

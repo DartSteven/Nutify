@@ -1,10 +1,8 @@
-/**
- * Multimonitormixedlocalremotenetworkserver.
- *
- * Frontend module used by Nutify React UI flows and state management.
- */
+/** Target editor of the multi-UPS setups with local devices only. */
 
-export function MultiMonitorMixedLocalRemoteNetworkServer() {
+import { SnmpFields } from '../components/SnmpFields'
+
+export function MultiMonitorLocalTargets({ shared }: { shared: boolean }) {
   return (
     <div id="multi-targets-section" className="mode-config hidden">
       <div id="multi-target-progress" className="form-help hidden" style={{ marginBottom: '14px' }}>
@@ -12,38 +10,64 @@ export function MultiMonitorMixedLocalRemoteNetworkServer() {
       </div>
 
       <div className="wizard-form">
-        <div id="multi-target-remote-fields" className="wizard-detail-card">
-          <div className="wizard-detail-card-title">Remote Connection Details</div>
-          <div className="form-grid-3 multi-target-remote-top-grid">
-            <div className="form-group">
-              <label htmlFor="multi_target_host">Remote Server:</label>
-              <input type="text" id="multi_target_host" placeholder="10.10.10.10" />
-              <div className="form-help">IP address or hostname of the remote NUT server.</div>
+        <div id="multi-target-local-fields" className="wizard-detail-card">
+          <div className="wizard-detail-card-title">Local Connection Details</div>
+          <div className="form-grid-3">
+            <div className="form-group" id="multi-target-connection-type-group">
+              <label htmlFor="multi_target_connection_type">Connection Type:</label>
+              <select id="multi_target_connection_type">
+                <option value="local_usb_serial">Local USB/Serial UPS</option>
+              </select>
+              <div className="form-help">Choose how this UPS is connected.</div>
             </div>
             <div className="form-group">
-              <label htmlFor="multi_target_port">Remote Port:</label>
-              <input type="number" id="multi_target_port" defaultValue="3493" min={1} max={65535} />
-              <div className="form-help">Port of the remote NUT server (default is 3493).</div>
+              <label htmlFor="multi_target_local_driver">Local Driver:</label>
+              <input type="text" id="multi_target_local_driver" defaultValue="usbhid-ups" />
+              <div className="form-help">NUT driver used on this host for the local UPS.</div>
             </div>
-            <div id="multi-target-remote-ups-slot">
+            <div className="form-group">
+              <label id="multi_target_local_port_label" htmlFor="multi_target_local_port">Port/Device:</label>
+              <input type="text" id="multi_target_local_port" defaultValue="auto" placeholder="auto or device/IP" />
+              <div id="multi_target_local_port_help" className="form-help">Use `auto` for USB, or enter the local device path required by the selected driver.</div>
+            </div>
+          </div>
+
+          <div id="multi-target-usb-port-picker" className="wizard-usb-port-picker hidden">
+            <label htmlFor="multi_target_detected_usb_port">Detected USB Port:</label>
+            <div className="input-with-button">
+              <select id="multi_target_detected_usb_port" name="multi_target_detected_usb_port">
+                <option value="">Select a detected USB port</option>
+              </select>
+              <button type="button" id="scan-multi-target-usb-ports" className="scan-button">
+                <i className="fas fa-sync-alt" /> Refresh
+              </button>
+            </div>
+            <div id="multi-target-usb-port-picker-help" className="form-help">
+              Choose the detected USB device for this target. Selecting one fills the Port field above.
+            </div>
+          </div>
+
+          <div className="form-grid-2">
+            <div id="multi-target-general-ups-slot">
               <div id="multi-target-ups-name-block" className="form-group">
                 <label htmlFor="multi_target_ups_name">UPS Identifier (upsc key):</label>
                 <input type="text" id="multi_target_ups_name" placeholder="ups" defaultValue="ups" />
                 <div className="form-help">Technical NUT name used by `upsc`, the part before `@host`.</div>
               </div>
             </div>
+            <div className="form-group">
+              <label htmlFor="multi_target_local_desc">UPS Description (optional):</label>
+              <input type="text" id="multi_target_local_desc" placeholder="Local UPS target" />
+              <div className="form-help">Optional diagnostics label. It does not replace the UPS Identifier.</div>
+            </div>
           </div>
-          <div className="form-grid-2">
-            <div className="form-group">
-              <label htmlFor="multi_target_monitor_username">Username:</label>
-              <input type="text" id="multi_target_monitor_username" defaultValue="monuser" />
-              <div className="form-help">Username for accessing the remote UPS.</div>
-            </div>
-            <div className="form-group">
-              <label htmlFor="multi_target_monitor_password">Password:</label>
-              <input type="password" id="multi_target_monitor_password" placeholder="Optional" />
-              <div className="form-help">Password for accessing the remote UPS.</div>
-            </div>
+
+          <SnmpFields containerId="multi-target-snmp-fields" idPrefix="multi_target_" />
+
+          <div className="alert alert-info">
+            <i className="fas fa-info-circle" /> {shared
+              ? 'Local targets are added to this host NUT server and exposed to remote clients after setup.'
+              : 'Local targets are added to this host NUT configuration and monitored locally.'}
           </div>
         </div>
 

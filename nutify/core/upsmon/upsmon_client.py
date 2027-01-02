@@ -15,6 +15,7 @@ from core.multi_nut.target_scope import resolve_settings_target_id
 from .event_dedupe import claim_event, resolve_dedupe_window
 from .event_dispatch import notify_event
 from .event_payload import normalize_event_type, resolve_target_id_from_payload, safe_positive_int
+from core.numbers_util import to_float
 
 logger.info("🌑 Initializing upsmon_client")
 
@@ -114,18 +115,11 @@ def _init_models_if_needed(active_db=None, force_reload=False):
     return False
 
 
-def _safe_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _coerce_metric_value(metric_name: str, value):
     if value in (None, ''):
         return None
     if metric_name in _NUMERIC_EVENT_METRICS:
-        return _safe_float(value)
+        return to_float(value)
     if metric_name == 'ups_status':
         normalized = str(value).strip()
         return normalized or None
@@ -256,8 +250,6 @@ def handle_nut_event(app, data):
         else:
             logger.warning("Skipping UPS event DB write because SQLAlchemy is not ready")
         
-        if not hasattr(app, 'events_log'):
-            app.events_log = []
         app.events_log.append(data)
         
         if hasattr(app, 'socketio'):
@@ -325,9 +317,7 @@ def handle_nut_event(app, data):
 def get_event_history(app):
     """Return the in-memory event history payload."""
     try:
-        if not hasattr(app, 'events_log'):
-            app.events_log = []
-        return jsonify(app.events_log)
+        return jsonify(list(app.events_log))
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

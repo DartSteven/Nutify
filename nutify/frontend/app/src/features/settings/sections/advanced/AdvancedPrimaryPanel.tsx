@@ -26,6 +26,7 @@ type AdvancedPrimaryPanelProps = {
   config: ConfigState
   docsRows: DocsRow[]
   editorValue: string
+  editorReady: boolean
   savePending: boolean
   restartPending: boolean
   onToggleCollapsed: () => void
@@ -49,6 +50,7 @@ export function AdvancedPrimaryPanel({
   config,
   docsRows,
   editorValue,
+  editorReady,
   savePending,
   restartPending,
   onToggleCollapsed,
@@ -85,7 +87,12 @@ export function AdvancedPrimaryPanel({
           <div className="advanced_editor_layout">
             <div id="advanced_editor_container" className="advanced_editor_section">
               <h3>Configuration Editor</h3>
-              <textarea id="advanced_editor" value={editorValue} onChange={(event) => onEditorChange(event.target.value)} />
+              <textarea
+                id="advanced_editor"
+                value={editorValue}
+                disabled={!editorReady}
+                onChange={(event) => onEditorChange(event.target.value)}
+              />
             </div>
             <div id="advanced_docs_container" className="advanced_docs_section">
               <h3>Documentation</h3>
@@ -123,10 +130,10 @@ export function AdvancedPrimaryPanel({
             </div>
           </div>
           <div className="advanced_buttons">
-            <button id="advanced_save_btn" className="options_btn" type="button" onClick={onSaveConfig} disabled={!selectedFile || savePending}>
+            <button id="advanced_save_btn" className="options_btn" type="button" onClick={onSaveConfig} disabled={!editorReady || !editorValue.trim() || savePending || restartPending}>
               <i className="fas fa-save" /> Save Configuration
             </button>
-            <button id="advanced_restart_btn" className="options_btn" type="button" onClick={onRestartServices} disabled={restartPending}>
+            <button id="advanced_restart_btn" className="options_btn" type="button" onClick={onRestartServices} disabled={!editorReady || !editorValue.trim() || savePending || restartPending}>
               <i className="fas fa-sync" /> Save & Restart Services
             </button>
           </div>

@@ -30,6 +30,7 @@ export type MainPanelData = {
   events: MainEvent[]
   alerts: AlertGroup[]
   schedules: ActiveSchedule[]
+  unavailable: { events: boolean; alerts: boolean; schedules: boolean }
 }
 
 export type NotificationRow = {
@@ -72,13 +73,6 @@ const ALERT_SEVERITY: Record<string, string> = {
   REPLBATT: 'warning',
   NOPARENT: 'warning',
   ...STATUS_EVENT_SEVERITY,
-}
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
 }
 
 export function formatMetricValue(type: 'battery' | 'runtime' | 'power' | 'load', value: unknown): string {
@@ -128,6 +122,9 @@ export function getAlertIcon(severity: string): string {
 }
 
 export function formatScheduleDays(days: number[]): string {
+  if (!days.length) {
+    return 'Every day'
+  }
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   return days.map((day) => dayNames[day] ?? '?').join(', ')
 }
@@ -148,23 +145,4 @@ export function formatEventTime(value: string | null, timezone: string): string 
   }
 
   return parsed.toLocaleString(undefined, { timeZone: timezone })
-}
-
-export function convertUtcTimeToLocal(utcTime: string, timezone: string): string {
-  const [hourRaw, minuteRaw] = utcTime.split(':')
-  const hour = Number(hourRaw)
-  const minute = Number(minuteRaw)
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
-    return utcTime
-  }
-
-  const now = new Date()
-  const utcDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0))
-
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-    timeZone: timezone,
-  }).format(utcDate)
 }

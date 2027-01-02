@@ -4,6 +4,8 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
+import './lib/zodSetup'
+
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 

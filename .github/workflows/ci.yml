@@ -31,6 +31,9 @@ jobs:
       - run: python -m compileall -q nutify
       - name: Import runtime dependencies
         run: python -c "import authlib, eventlet, flask, joserfc, matplotlib, numpy, pandas, sqlalchemy"
+      - run: python -m pip install pytest ruff
+      - run: python -m ruff check --select E9,F63,F7,F82 nutify --exclude nutify/frontend
+      - run: python -m pytest -q tests
 
   frontend:
     runs-on: ubuntu-24.04
@@ -47,6 +50,7 @@ jobs:
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run lint
+      - run: npm test
       - run: npm run build
 
   deployment-files:

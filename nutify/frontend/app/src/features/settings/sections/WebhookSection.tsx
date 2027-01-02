@@ -5,7 +5,6 @@
  */
 
 import { confirmAction } from '../../../i18n/translate'
-import { testWebhookConfig } from '../../../lib/api/settings'
 import { LegacyNotificationGrid } from './shared/LegacyNotificationGrid'
 import { useWebhookSectionController } from './webhook/useWebhookSectionController'
 
@@ -19,20 +18,22 @@ export function WebhookSection({
   showNotifications = true,
 }: WebhookSectionProps = {}) {
   const {
-    activeTargetId,
     status,
     optionsStatus,
     isFormVisible,
     saveVisible,
     formTestBusy,
     eventTestBusy,
+    configTestBusy,
+    closeForm,
+    handleTestConfig,
     form,
     selections,
     configs,
     configOptions,
     saveMutation,
     deleteMutation,
-    defaultMutation,
+    setDefaultMutation,
     handleAddConfig,
     handleServerTypeChange,
     handleEditConfig,
@@ -41,9 +42,6 @@ export function WebhookSection({
     handleEnabledChange,
     handleEventTest,
     setForm,
-    setIsFormVisible,
-    setSaveVisible,
-    defaults,
   } = useWebhookSectionController()
 
   const hasConfigs = configs.length > 0
@@ -230,7 +228,7 @@ export function WebhookSection({
                     id="webhook_auth_password"
                     name="webhook_auth_password"
                     autoComplete="new-password"
-                    placeholder="*************"
+                    placeholder={form.id ? 'Leave blank to keep the saved one' : ''}
                     value={form.authPassword}
                     onChange={(event) => setForm((prev) => ({ ...prev, authPassword: event.target.value }))}
                   />
@@ -250,7 +248,7 @@ export function WebhookSection({
                     id="webhook_auth_token"
                     name="webhook_auth_token"
                     autoComplete="new-password"
-                    placeholder="*************"
+                    placeholder={form.id ? 'Leave blank to keep the saved one' : ''}
                     value={form.authToken}
                     onChange={(event) => setForm((prev) => ({ ...prev, authToken: event.target.value }))}
                   />
@@ -310,31 +308,9 @@ export function WebhookSection({
               type="button"
               id="cancelWebhookConfigBtn"
               className="options_btn options_btn_secondary"
-              onClick={() => {
-                setIsFormVisible(false)
-                setSaveVisible(false)
-                setForm(defaults.form)
-              }}
+              onClick={closeForm}
             >
               <i className="fas fa-times" /> Cancel
-            </button>
-          </div>
-
-          <div
-            id="webhookConfigurationStatus"
-            className={`options_mail_config_status ${configs.length > 0 && !isFormVisible ? '' : 'hidden'}`}
-          >
-            <p>Webhook configured successfully</p>
-            <button
-              type="button"
-              id="reconfigureWebhookBtn"
-              onClick={() => {
-                setIsFormVisible(true)
-                setSaveVisible(false)
-              }}
-            >
-              <i className="fas fa-cog" />
-              Reconfigure
             </button>
           </div>
 
@@ -351,6 +327,7 @@ export function WebhookSection({
           </div>
           <p className="card_subtitle">Your webhook notification services</p>
         </div>
+        {status && !isFormVisible ? <div className={`options_alert options_alert_${status.tone}`}>{status.message}</div> : null}
         <div className="email_config_summary" id="webhookConfigList">
           {configs.length === 0 ? (
             <div className="empty-state">No webhook configurations found. Click "Add Webhook Configuration" to create one.</div>
@@ -371,8 +348,13 @@ export function WebhookSection({
                   </div>
                 </div>
                 <div className="email_config_actions">
-                  <button type="button" className="options_btn options_btn_secondary" onClick={() => testWebhookConfig(config.id, activeTargetId)}>
-                    <i className="fas fa-paper-plane" /> Test
+                  <button
+                    type="button"
+                    className="options_btn options_btn_secondary"
+                    disabled={configTestBusy !== null}
+                    onClick={() => void handleTestConfig(config.id)}
+                  >
+                    <i className={`fas ${configTestBusy === config.id ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} /> Test
                   </button>
                   <button type="button" className="options_btn options_btn_secondary" onClick={() => handleEditConfig(config.id)}>
                     <i className="fas fa-cog" /> Edit
@@ -392,7 +374,7 @@ export function WebhookSection({
                     <button
                       type="button"
                       className="options_btn options_btn_secondary"
-                      onClick={() => defaultMutation.mutate(config.id)}
+                      onClick={() => setDefaultMutation.mutate(config.id)}
                     >
                       <i className="fas fa-star" /> Set Default
                     </button>

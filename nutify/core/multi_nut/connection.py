@@ -17,14 +17,7 @@ from core.upsc_readiness import (
 )
 
 from .renamer import canonicalize_payload
-
-
-def _safe_float(value):
-    """Convert value to float when possible."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return value
+from core.numbers_util import to_float_or_same
 
 
 def _contains_stale_marker(text: str | None) -> bool:
@@ -55,19 +48,18 @@ def normalize_metrics(raw_payload: Dict[str, str], target_id: int | None = None)
         include_auto_suggestion=True,
     )
     # Ensure all scalar values are normalized even when injected by mappings.
-    return {key: _safe_float(value) for key, value in canonical_payload.items()}
+    return {key: to_float_or_same(value) for key, value in canonical_payload.items()}
 
 
 def run_upsc_command(
     ups_name: str,
     host: str,
     port: int | None = None,
-    command_path: str | None = None,
     timeout: int = 10,
     target_id: int | None = None,
 ) -> Tuple[bool, Dict[str, str], str]:
     """Run upsc and return parsed payload."""
-    cmd = command_path or UPSC_BIN
+    cmd = UPSC_BIN
     primary_target = build_target_identifier(ups_name, host, port)
 
     def execute_once(target_identifier: str) -> Tuple[bool, Dict[str, str], str]:
@@ -145,7 +137,6 @@ def test_target_connection(payload: Dict[str, object]) -> Dict[str, object]:
     timeout = int(payload.get('timeout') or 10)
     readiness_timeout = max(float(payload.get('readiness_timeout') or 0), 0.0)
     readiness_interval = max(float(payload.get('readiness_interval') or 1), 0.0)
-    command_path = str(payload.get('command_path') or UPSC_BIN).strip()
 
     if not ups_name or not host:
         return {
@@ -160,7 +151,6 @@ def test_target_connection(payload: Dict[str, object]) -> Dict[str, object]:
             ups_name=ups_name,
             host=host,
             port=port,
-            command_path=command_path,
             timeout=timeout,
             target_id=payload.get('target_id'),
         )

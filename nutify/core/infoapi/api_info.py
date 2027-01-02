@@ -2,11 +2,15 @@
 API endpoints for data and table information.
 This module provides API endpoints related to UPS data retrieval and table data visualization.
 """
-from flask import jsonify, request, current_app
+from flask import jsonify, request
 from datetime import datetime
 from core.db.ups import get_ups_model, get_ups_data, create_static_model
+from core.db.ups.utils import utc_to_local
 from core.settings import get_ups_realpower_nominal
 from core.logger import web_logger as logger
+
+_MAX_ROWS = 10000
+
 
 def register_api_routes(app):
     """Register data and table API routes"""
@@ -65,7 +69,7 @@ def register_api_routes(app):
             return jsonify({
                 'success': False,
                 'message': str(e)
-            })
+            }), 500
 
     @app.route('/api/table/dynamic')
     def get_dynamic_table():
@@ -80,13 +84,8 @@ def register_api_routes(app):
             
             query = UPSDynamicData.query.order_by(UPSDynamicData.timestamp_utc.desc())
             
-            if rows != 'all':
-                try:
-                    query = query.limit(int(rows))
-                except ValueError:
-                    query = query.limit(60)
-                    
-            data = query.all()
+            limit = int(rows) if rows.isdecimal() else _MAX_ROWS if rows == 'all' else 60
+            data = query.limit(min(limit, _MAX_ROWS)).all()
             
             if not data:
                 return jsonify({
@@ -178,11 +177,6 @@ def register_api_routes(app):
     
     return app
 
-def format_datetime_tz(dt):
-    """Format datetime with timezone"""
-    if dt is None:
-        return None
-    tz = current_app.CACHE_TIMEZONE
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=tz)
-    return dt 
+def format_datetime_tz(value):
+    """Return a stored UTC time in the timezone of the application."""
+    return None if value is None else utc_to_local(value)

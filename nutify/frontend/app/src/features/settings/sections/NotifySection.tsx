@@ -41,13 +41,24 @@ export function NotifySection() {
     queryFn: () => getNotificationOptions(activeTargetId),
   })
   const optionsMutation = useMutation({
+    mutationKey: optionsKey,
     mutationFn: (input: Parameters<typeof saveNotificationOptions>[0]) => saveNotificationOptions(input, activeTargetId),
-    onSuccess: (saved) => queryClient.setQueryData(optionsKey, saved),
+    // Quick changes are sent in order, each one built on the previous.
+    scope: { id: `notification-options-${activeTargetId}` },
+    onMutate: (input) => {
+      queryClient.setQueryData<typeof options>(optionsKey, (current) => (current ? { ...current, ...input } : current))
+    },
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: optionsKey }) === 1) {
+        void queryClient.invalidateQueries({ queryKey: optionsKey })
+      }
+    },
   })
   const pushEvents = options?.webpush_events ?? []
   const togglePushEvent = (eventType: string, enabled: boolean) => {
+    const current = queryClient.getQueryData<typeof options>(optionsKey)?.webpush_events ?? []
     optionsMutation.mutate({
-      webpush_events: enabled ? [...pushEvents, eventType] : pushEvents.filter((item) => item !== eventType),
+      webpush_events: enabled ? [...current, eventType] : current.filter((item) => item !== eventType),
     })
   }
 

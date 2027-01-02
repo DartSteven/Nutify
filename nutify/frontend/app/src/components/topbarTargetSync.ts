@@ -7,7 +7,7 @@
 import { useEffect, type Dispatch, type SetStateAction } from 'react'
 
 import { getMultiNutState, getOverview, getTargets, type MultiNutTarget } from '../lib/api/multiNut'
-import { asRecord } from './topbarHelpers'
+import { asRecord } from '../lib/utils/records'
 
 type UseTopbarTargetSyncInput = {
   activeTargetId: number | null

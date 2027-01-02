@@ -5,11 +5,8 @@
  */
 
 import { useMemo } from 'react'
-import { MultiMonitorLocalTargetsOnlyNetworkServer } from './scenarios/MultiMonitorLocalTargetsOnlyNetworkServer'
-import { MultiMonitorLocalTargetsOnlyStandalone } from './scenarios/MultiMonitorLocalTargetsOnlyStandalone'
-import { MultiMonitorMixedLocalRemoteNetworkServer } from './scenarios/MultiMonitorMixedLocalRemoteNetworkServer'
-import { MultiMonitorMixedLocalRemoteStandalone } from './scenarios/MultiMonitorMixedLocalRemoteStandalone'
-import { MultiMonitorRemoteNUTOnly } from './scenarios/MultiMonitorRemoteNUTOnly'
+import { MultiMonitorLocalTargets } from './scenarios/MultiMonitorLocalTargets'
+import { MultiMonitorTargets } from './scenarios/MultiMonitorTargets'
 import { SingleMonitorNetworkClient } from './scenarios/SingleMonitorNetworkClient'
 import { SingleMonitorNetworkServer } from './scenarios/SingleMonitorNetworkServer'
 import { SingleMonitorStandalone } from './scenarios/SingleMonitorStandalone'
@@ -21,15 +18,12 @@ export function WizardStepConfiguration() {
   const activeMultiScenario = useMemo(() => {
     switch (scenarioKey) {
       case 'MultiMonitorRemoteNUTOnly':
-        return <MultiMonitorRemoteNUTOnly />
-      case 'MultiMonitorLocalTargetsOnlyStandalone':
-        return <MultiMonitorLocalTargetsOnlyStandalone />
-      case 'MultiMonitorLocalTargetsOnlyNetworkServer':
-        return <MultiMonitorLocalTargetsOnlyNetworkServer />
       case 'MultiMonitorMixedLocalRemoteStandalone':
-        return <MultiMonitorMixedLocalRemoteStandalone />
       case 'MultiMonitorMixedLocalRemoteNetworkServer':
-        return <MultiMonitorMixedLocalRemoteNetworkServer />
+        return <MultiMonitorTargets key={scenarioKey} />
+      case 'MultiMonitorLocalTargetsOnlyStandalone':
+      case 'MultiMonitorLocalTargetsOnlyNetworkServer':
+        return <MultiMonitorLocalTargets key={scenarioKey} shared={scenarioKey === 'MultiMonitorLocalTargetsOnlyNetworkServer'} />
       default:
         return null
     }

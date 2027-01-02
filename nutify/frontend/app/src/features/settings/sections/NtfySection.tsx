@@ -5,7 +5,6 @@
  */
 
 import { confirmAction } from '../../../i18n/translate'
-import { testNtfyConfig } from '../../../lib/api/settings'
 import { LegacyNotificationGrid } from './shared/LegacyNotificationGrid'
 import { useNtfySectionController } from './ntfy/useNtfySectionController'
 
@@ -19,13 +18,15 @@ export function NtfySection({
   showNotifications = true,
 }: NtfySectionProps = {}) {
   const {
-    activeTargetId,
     status,
     optionsStatus,
     isFormVisible,
     form,
     saveVisible,
     eventTestBusy,
+    configTestBusy,
+    closeForm,
+    handleTestConfig,
     formTestBusy,
     selections,
     configs,
@@ -40,9 +41,6 @@ export function NtfySection({
     handleEnabledChange,
     handleEventTest,
     setForm,
-    setSaveVisible,
-    setIsFormVisible,
-    defaults,
   } = useNtfySectionController()
 
   const hasConfigs = configs.length > 0
@@ -188,7 +186,7 @@ export function NtfySection({
                   type="password"
                   id="ntfy_password"
                   name="ntfy_password"
-                  placeholder="*************"
+                  placeholder={form.id ? 'Leave blank to keep the saved one' : ''}
                   autoComplete="new-password"
                   value={form.password}
                   onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
@@ -251,31 +249,9 @@ export function NtfySection({
               type="button"
               id="cancelNtfyConfigBtn"
               className="options_btn options_btn_secondary"
-              onClick={() => {
-                setIsFormVisible(false)
-                setSaveVisible(false)
-                setForm(defaults.form)
-              }}
+              onClick={closeForm}
             >
               <i className="fas fa-times" /> Cancel
-            </button>
-          </div>
-
-          <div
-            id="ntfyConfigurationStatus"
-            className={`options_mail_config_status ${configs.length > 0 && !isFormVisible ? '' : 'hidden'}`}
-          >
-            <p>Ntfy configured successfully</p>
-            <button
-              type="button"
-              id="reconfigureNtfyBtn"
-              onClick={() => {
-                setIsFormVisible(true)
-                setSaveVisible(false)
-              }}
-            >
-              <i className="fas fa-cog" />
-              Reconfigure
             </button>
           </div>
 
@@ -292,6 +268,7 @@ export function NtfySection({
           </div>
           <p className="card_subtitle">Your Ntfy configurations</p>
         </div>
+        {status && !isFormVisible ? <div className={`options_alert options_alert_${status.tone}`}>{status.message}</div> : null}
         <div className="email_config_summary" id="ntfyConfigList">
           {configs.length === 0 ? (
             <div className="empty-state">No Ntfy configurations found. Click "Add Ntfy Configuration" to create one.</div>
@@ -312,8 +289,13 @@ export function NtfySection({
                   </div>
                 </div>
                 <div className="email_config_actions">
-                  <button type="button" className="options_btn options_btn_secondary" onClick={() => testNtfyConfig(config.id, activeTargetId)}>
-                    <i className="fas fa-paper-plane" /> Test
+                  <button
+                    type="button"
+                    className="options_btn options_btn_secondary"
+                    disabled={configTestBusy !== null}
+                    onClick={() => void handleTestConfig(config.id)}
+                  >
+                    <i className={`fas ${configTestBusy === config.id ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} /> Test
                   </button>
                   <button type="button" className="options_btn options_btn_secondary" onClick={() => handleEditConfig(config.id)}>
                     <i className="fas fa-cog" /> Edit

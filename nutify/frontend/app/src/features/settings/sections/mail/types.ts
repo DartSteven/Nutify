@@ -51,6 +51,7 @@ export type MailFormState = {
   renderMode: string
   useTls: boolean
   useStarttls: boolean
+  enabled: boolean
 }
 
 export type NotificationSelection = {
@@ -60,7 +61,8 @@ export type NotificationSelection = {
 
 export type NotificationSelections = Record<string, NotificationSelection>
 
-export type ReportPeriodType = 'yesterday' | 'last_week' | 'last_month' | 'last_year' | 'range'
+export type ReportPeriodType =
+  | 'yesterday' | 'last_week' | 'last_month' | 'last_year' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'range'
 
 export type ReportSettingsState = {
   selectedReports: string[]
@@ -92,4 +94,5 @@ export type ScheduleFormState = {
   rangeFromDate: string
   rangeToDate: string
   mailConfigId: string
+  enabled: boolean
 }

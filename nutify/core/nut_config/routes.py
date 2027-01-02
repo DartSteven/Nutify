@@ -11,11 +11,7 @@ from core.settings import (
     DB_NAME,
     NUT_CONF_DIR,
     UPSC_BIN,
-    UPSD_BIN,
     UPSDRVCTL_BIN,
-    NUT_START_DRIVER_CMD,
-    NUT_START_SERVER_CMD,
-    NUT_STOP_SERVER_CMD,
     NUT_DRIVER_DIR,
     NUT_SCANNER_CMD,
     NUT_SERVICE_START_TIMEOUT,
@@ -26,9 +22,7 @@ import os
 import datetime
 import re
 import subprocess
-import time
 import requests
-from stat import S_IRWXU, S_IRWXG, S_IROTH, S_IXOTH
 import os.path
 import pytz
 from sqlalchemy import create_engine, MetaData, Table, Column, String, Integer, Boolean, DateTime, Float, Text, ForeignKey, text, inspect
@@ -37,6 +31,16 @@ from sqlalchemy.sql import select, func
 # Import configuration manager once
 from .conf_manager import NUTConfManager
 from .nut_scanner_parser import parse_nut_scanner_devices, combined_preview_config
+from .config_trial import TrialError, try_configuration
+from .driver_options import drop_unsupported_pollfreq
+from .local_credentials import ensure_monitor_account, with_local_credentials
+from .monitor_lines import (
+    enforce_notifycmd,
+    escape_value,
+    normalize_credential,
+    normalize_upsmon_conf,
+    render_monitor_line,
+)
 from .network_driver_config import (
     is_missing_network_endpoint,
     is_network_driver,
@@ -50,13 +54,12 @@ from .snmp_config import (
     render_snmp_lines,
     validate_snmp_settings,
 )
+from .target_store import store_targets
 from .target_validation import (
     summarize_upsc_details,
     wait_for_upsc_targets,
 )
 from core.multi_nut.connection import test_target_connection
-from core.events.notifier_path import get_ups_notifier_command_path
-from core.nut.service_user import get_nut_service_user
 from core.upsc_readiness import nominal_power_metadata
 
 # Restore original blueprint setup with correct URL prefix
@@ -413,8 +416,8 @@ def test_config():
     """
     Test the NUT configuration.
     
-    This endpoint tests the NUT configuration by writing the configuration files
-    directly to the NUT configuration directory (/etc/nut) and testing with upsc.
+    Remote targets are read directly. A local configuration is started in a private
+    folder, so the installed files never change.
     
     Returns:
         JSON: Test results with status and errors if any.
@@ -439,11 +442,6 @@ def test_config():
                 'errors': validation_errors
             }), 400
             
-        # Use centralized config directory from settings
-        config_dir = NUT_CONF_DIR
-        
-        # Log the request for debugging
-        logger.info(f"Received test configuration request. Config directory: {config_dir}")
         
         # Extract NUT mode from config files
         nut_mode = None
@@ -496,29 +494,6 @@ def test_config():
                 logger.info("Detected local Serial UPS")
         
         logger.info(f"Determined configuration - Mode: {nut_mode}, Connection type: {connection_type}, UPS: {ups_name}@{ups_host}")
-        
-        # Check if directory exists and is writable
-        if not os.path.exists(config_dir):
-            try:
-                os.makedirs(config_dir, mode=0o755, exist_ok=True)
-                logger.info(f"Created NUT configuration directory: {config_dir}")
-            except Exception as e:
-                logger.error(f"Error creating NUT configuration directory: {str(e)}")
-                return jsonify({
-                    'status': 'error',
-                    'message': f"Cannot create NUT configuration directory: {str(e)}"
-                }), 500
-        else:
-            # Check if directory is writable
-            if not os.access(config_dir, os.W_OK):
-                error_msg = f"Cannot write to NUT configuration directory {config_dir}. Permission denied."
-                logger.error(error_msg)
-                return jsonify({
-                    'status': 'error',
-                    'message': error_msg
-                }), 403
-                
-        logger.info(f"Configuration directory {config_dir} exists and is writable")
         
         # Check if configuration contains template variables (like {{UPS_NAME}})
         contains_templates = False
@@ -657,157 +632,36 @@ def test_config():
                 detail_blocks,
             ))
         
-        # For local configurations, write files and start services
-        backup_files = {}
-        try:
-            # Create backup of existing files
-            for filename in ['nut.conf', 'ups.conf', 'upsd.conf', 'upsd.users', 'upsmon.conf']:
-                file_path = os.path.join(config_dir, filename)
-                if os.path.exists(file_path):
-                    try:
-                        with open(file_path, 'r') as f:
-                            backup_files[filename] = f.read()
-                        logger.info(f"Created backup of {filename}")
-                    except Exception as e:
-                        logger.warning(f"Could not backup {filename}: {str(e)}")
-            
-            # Write configuration files
-            for filename, key in [
-                ('nut.conf', 'nut_conf'), 
-                ('ups.conf', 'ups_conf'), 
+        files = {
+            filename: data[key]
+            for filename, key in (
+                ('nut.conf', 'nut_conf'),
+                ('ups.conf', 'ups_conf'),
                 ('upsd.conf', 'upsd_conf'),
-                ('upsd.users', 'upsd_users'), 
-                ('upsmon.conf', 'upsmon_conf')
-            ]:
-                if key in data and data[key]:
-                    file_path = os.path.join(config_dir, filename)
-                    content = data[key]
-                    if filename == 'upsmon.conf':
-                        content = enforce_upsmon_notifycmd(content)
-                        content = normalize_upsmon_conf_content(content)
-                    with open(file_path, 'w') as f:
-                        f.write(content)
-                    # Set proper permissions
-                    os.chmod(file_path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH)  # 0775
-                    logger.info(f"Wrote {filename} to {file_path}")
-            
-            # Stop any running services first
-            try:
-                subprocess.run(["pkill", "-9", "upsd"], stderr=subprocess.PIPE)
-                subprocess.run([UPSDRVCTL_BIN, "stop"], stderr=subprocess.PIPE)
-                logger.info("Stopped any running NUT services")
-                time.sleep(2)  # Wait for services to stop completely
-            except Exception as e:
-                logger.warning(f"Error stopping NUT services: {str(e)}")
-            
-            # Start services in correct order
-            logger.info("Starting NUT driver controller")
-            # Parse the NUT_START_DRIVER_CMD to get the arguments
-            driver_cmd_parts = NUT_START_DRIVER_CMD.split()
-            # Make sure we use the correct binary path
-            driver_args = driver_cmd_parts[1:] if len(driver_cmd_parts) > 1 else ["-u", get_nut_service_user(), "start"]
-            driver_result = subprocess.run([UPSDRVCTL_BIN] + driver_args, 
-                                          capture_output=True, text=True)
-            
-            if driver_result.returncode != 0:
-                logger.error(f"Failed to start NUT drivers: {driver_result.stderr}")
-                # Restore files and return error
-                restore_backup_files(backup_files, config_dir)
-                return jsonify({
-                    'status': 'error',
-                    'errors': [f"Failed to start NUT drivers: {driver_result.stderr}"]
-                }), 400
-            
-            logger.info("Starting NUT server (upsd)")
-            # Parse the NUT_START_SERVER_CMD to get the arguments
-            server_cmd_parts = NUT_START_SERVER_CMD.split()
-            # Make sure we use the correct binary path
-            server_args = server_cmd_parts[1:] if len(server_cmd_parts) > 1 else ["-u", get_nut_service_user()]
-            upsd_result = subprocess.run([UPSD_BIN] + server_args, 
-                                         capture_output=True, text=True)
-            
-            if upsd_result.returncode != 0:
-                logger.error(f"Failed to start NUT server: {upsd_result.stderr}")
-                # Stop drivers, restore files, and return error
-                subprocess.run([UPSDRVCTL_BIN, "stop"], stderr=subprocess.PIPE)
-                restore_backup_files(backup_files, config_dir)
-                return jsonify({
-                    'status': 'error',
-                    'errors': [f"Failed to start NUT server: {upsd_result.stderr}"]
-                }), 400
-            
-            # Network drivers may need several polls after upsd starts before
-            # their state socket becomes ready. Honor the configured startup timeout.
-            failures, summary_lines, detail_blocks = wait_for_upsc_targets(
-                targets_to_test,
-                UPSC_BIN,
-                timeout_seconds=NUT_SERVICE_START_TIMEOUT,
+                ('upsd.users', 'upsd_users'),
             )
+            if data.get(key)
+        }
+        try:
+            failures, summary_lines, detail_blocks = try_configuration(files, targets_to_test)
+        except TrialError as trial_error:
+            logger.error(f"NUT configuration trial failed: {trial_error}")
+            return jsonify({'status': 'error', 'errors': [str(trial_error)]}), 400
 
-            if failures:
-                logger.error(f"Failed to connect to one or more UPS targets: {failures}")
-                # Stop services, restore files, and return error
-                # Parse the NUT_STOP_SERVER_CMD to get the arguments
-                stop_server_cmd_parts = NUT_STOP_SERVER_CMD.split()
-                # Make sure we use the correct binary path with arguments
-                if len(stop_server_cmd_parts) > 1:
-                    stop_server_args = stop_server_cmd_parts[1:]
-                    subprocess.run([UPSD_BIN] + stop_server_args, stderr=subprocess.PIPE)
-                else:
-                    subprocess.run([UPSD_BIN, "-c", "stop"], stderr=subprocess.PIPE)
-                
-                subprocess.run([UPSDRVCTL_BIN, "stop"], stderr=subprocess.PIPE)
-                restore_backup_files(backup_files, config_dir)
-
-                return jsonify({
-                    'status': 'error',
-                    'errors': ['One or more targets failed validation:'] + failures,
-                    'command_output': '\n'.join(summary_lines),
-                }), 400
-            
-            # Test passed - LEAVE the files but stop the services for now
-            # (They will be properly started when the user saves the configuration)
-            # Parse the NUT_STOP_SERVER_CMD to get the arguments
-            stop_server_cmd_parts = NUT_STOP_SERVER_CMD.split()
-            # Make sure we use the correct binary path with arguments
-            if len(stop_server_cmd_parts) > 1:
-                stop_server_args = stop_server_cmd_parts[1:]
-                subprocess.run([UPSD_BIN] + stop_server_args, stderr=subprocess.PIPE)
-            else:
-                subprocess.run([UPSD_BIN, "-c", "stop"], stderr=subprocess.PIPE)
-            
-            subprocess.run([UPSDRVCTL_BIN, "stop"], stderr=subprocess.PIPE)
-            
-            logger.info("NUT configuration test completed successfully")
-            return jsonify(successful_test_payload(
-                f"Successfully connected to {len(targets_to_test)} UPS target(s).",
-                detail_blocks,
-            ))
-            
-        except Exception as e:
-            logger.error(f"Exception during NUT service testing: {str(e)}", exc_info=True)
-            # Stop services and restore files
-            try:
-                # Parse the NUT_STOP_SERVER_CMD to get the arguments
-                stop_server_cmd_parts = NUT_STOP_SERVER_CMD.split()
-                # Make sure we use the correct binary path with arguments
-                if len(stop_server_cmd_parts) > 1:
-                    stop_server_args = stop_server_cmd_parts[1:]
-                    subprocess.run([UPSD_BIN] + stop_server_args, stderr=subprocess.PIPE)
-                else:
-                    subprocess.run([UPSD_BIN, "-c", "stop"], stderr=subprocess.PIPE)
-                
-                subprocess.run([UPSDRVCTL_BIN, "stop"], stderr=subprocess.PIPE)
-                restore_backup_files(backup_files, config_dir)
-            except Exception as cleanup_error:
-                logger.error(f"Error during cleanup: {str(cleanup_error)}")
-            
+        if failures:
+            logger.error(f"Failed to connect to one or more UPS targets: {failures}")
             return jsonify({
                 'status': 'error',
-                'errors': [f"Error testing NUT configuration: {str(e)}"],
-                'exception': str(e)
-            }), 500
-            
+                'errors': ['One or more targets failed validation:'] + failures,
+                'command_output': '\n'.join(summary_lines),
+            }), 400
+
+        logger.info("NUT configuration test completed successfully")
+        return jsonify(successful_test_payload(
+            f"Successfully connected to {len(targets_to_test)} UPS target(s).",
+            detail_blocks,
+        ))
+
     except Exception as e:
         logger.error(f"Error in test_config: {str(e)}", exc_info=True)
         return jsonify({
@@ -847,7 +701,6 @@ def test_setup_target():
                 'timeout': 10,
                 'readiness_timeout': NUT_SERVICE_START_TIMEOUT,
                 'readiness_interval': 1,
-                'command_path': UPSC_BIN,
             })
             status_code = 200 if result.get('success') else 400
             if result.get('success'):
@@ -1111,18 +964,6 @@ def location_suggestions():
         }), 200
 
 
-def restore_backup_files(backup_files, config_dir):
-    """Restore backup files to their original location"""
-    for filename, content in backup_files.items():
-        file_path = os.path.join(config_dir, filename)
-        try:
-            with open(file_path, 'w') as f:
-                f.write(content)
-            logger.info(f"Restored backup for {filename}")
-        except Exception as e:
-            logger.error(f"Failed to restore backup for {filename}: {str(e)}")
-
-
 def save_multi_nut_targets(engine, metadata, data, nut_mode, command_path, current_timestamp, raw_targets):
     """Persist Multi-NUT targets from setup wizard."""
     monitor_targets = Table(
@@ -1311,6 +1152,7 @@ def save_multi_nut_targets(engine, metadata, data, nut_mode, command_path, curre
     )
 
     # Prefer the primary target from wizard payload when available.
+    preferred_primary = None
     if targets:
         preferred_primary = next((target for target in targets if target.get('is_primary')), targets[0])
         preferred_ups_name = str(preferred_primary.get('ups_name') or '').strip()
@@ -1366,167 +1208,106 @@ def save_multi_nut_targets(engine, metadata, data, nut_mode, command_path, curre
         else:
             primary_location = ''
 
-    existing_names = set()
+    def setup_options(target, policy):
+        return {
+            'is_primary': False,
+            'timezone': normalize_timezone_name(target.get('timezone') or primary_timezone, fallback=primary_timezone),
+            'currency': normalize_currency_code(target.get('currency'), fallback=primary_currency),
+            'polling_interval': policy['polling_interval'],
+            'ups_realpower_nominal': coerce_optional_positive_int(target.get('ups_realpower_nominal')),
+        }
 
-    def next_target_name(base_name):
-        candidate = base_name
-        suffix = 2
-        while candidate.lower() in existing_names:
-            candidate = f"{base_name} {suffix}"
-            suffix += 1
-        existing_names.add(candidate.lower())
-        return candidate
+    primary_values = {
+        'name': primary_name,
+        'ups_name': primary_ups_name,
+        'host': primary_host,
+        'port': primary_port,
+        'nut_mode': normalize_target_mode(nut_mode),
+        'command_path': command_path,
+        'source': 'wizard',
+        'enabled': True,
+        'is_primary': True,
+        'location_enabled': primary_location_enabled,
+        'location': primary_location,
+        'location_country': primary_location_country,
+        'location_region': primary_location_region,
+        'location_city': primary_location_city,
+        'location_postal_code': primary_location_postal_code,
+        'location_address': primary_location_address,
+        'location_latitude': primary_location_latitude,
+        'location_longitude': primary_location_longitude,
+        'last_test_status': None,
+        'last_test_error': None,
+    }
+    entries = [(primary_values, primary_policy)]
+    saved_targets = [{
+        'is_primary': True,
+        'timezone': primary_timezone,
+        'currency': primary_currency,
+        'polling_interval': primary_policy['polling_interval'],
+        'ups_realpower_nominal': primary_nominal,
+    }]
 
-    saved_targets = []
+    for target in targets:
+        if target is preferred_primary:
+            continue
+        connection_type = str(target.get('connection_type') or 'remote_nut')
+        is_remote = connection_type == 'remote_nut'
+        target_host = (str(target.get('host') or '').strip() or '127.0.0.1') if is_remote else '127.0.0.1'
+        target_port = coerce_int(target.get('port'), 3493, 1, 65535) if is_remote else 3493
+        if (target['ups_name'], target_host, target_port) == (primary_ups_name, primary_host, primary_port):
+            continue
+
+        has_location = bool(target.get('location_enabled', False))
+        location_texts = {
+            field: str(target.get(field) or '').strip() if has_location else ''
+            for field in (
+                'location', 'location_country', 'location_region', 'location_city',
+                'location_postal_code', 'location_address',
+            )
+        }
+        policy = {
+            'db_strategy': 'shared',
+            'shard_granularity': 'month',
+            'separate_db_path': None,
+            'polling_interval': target['polling_interval'],
+            'retention_days': target['retention_days'],
+            'notify_scope': target['notify_scope'],
+        }
+        entries.append((
+            {
+                'name': target['name'],
+                'ups_name': target['ups_name'],
+                'host': target_host,
+                'port': target_port,
+                'nut_mode': 'netclient' if is_remote else normalize_target_mode(nut_mode),
+                'command_path': command_path,
+                'source': 'wizard_remote' if is_remote else 'wizard_local',
+                'enabled': target['enabled'],
+                'is_primary': False,
+                'location_enabled': has_location,
+                **location_texts,
+                'location_latitude': (
+                    coerce_optional_coordinate(target.get('location_latitude'), -90.0, 90.0)
+                    if has_location else None
+                ),
+                'location_longitude': (
+                    coerce_optional_coordinate(target.get('location_longitude'), -180.0, 180.0)
+                    if has_location else None
+                ),
+                'last_test_status': None,
+                'last_test_error': None,
+            },
+            policy,
+        ))
+        saved_targets.append(setup_options(target, policy))
 
     with engine.begin() as conn:
-        conn.execute(monitor_policies.delete())
-        conn.execute(monitor_targets.delete())
+        target_ids = store_targets(conn, monitor_targets, monitor_policies, entries, current_timestamp)
+    for item, target_id in zip(saved_targets, target_ids):
+        item['id'] = target_id
 
-        inserted_count = 0
-        primary_insert = monitor_targets.insert().values(
-            name=next_target_name(primary_name),
-            ups_name=primary_ups_name,
-            host=primary_host,
-            port=primary_port,
-            nut_mode=normalize_target_mode(nut_mode),
-            command_path=command_path,
-            source='wizard',
-            enabled=True,
-            is_primary=True,
-            location_enabled=primary_location_enabled,
-            location=primary_location,
-            location_country=primary_location_country,
-            location_region=primary_location_region,
-            location_city=primary_location_city,
-            location_postal_code=primary_location_postal_code,
-            location_address=primary_location_address,
-            location_latitude=primary_location_latitude,
-            location_longitude=primary_location_longitude,
-            last_test_status=None,
-            last_test_error=None,
-            created_at=current_timestamp,
-            updated_at=current_timestamp,
-        )
-        primary_id = conn.execute(primary_insert).inserted_primary_key[0]
-        inserted_count += 1
-        saved_targets.append(
-            {
-                'id': primary_id,
-                'is_primary': True,
-                'timezone': primary_timezone,
-                'currency': primary_currency,
-                'polling_interval': primary_policy['polling_interval'],
-                'ups_realpower_nominal': primary_nominal,
-            }
-        )
-        conn.execute(
-            monitor_policies.insert().values(
-                target_id=primary_id,
-                db_strategy=primary_policy['db_strategy'],
-                shard_granularity=primary_policy['shard_granularity'],
-                separate_db_path=primary_policy['separate_db_path'],
-                polling_interval=primary_policy['polling_interval'],
-                retention_days=primary_policy['retention_days'],
-                notify_scope=primary_policy['notify_scope'],
-                created_at=current_timestamp,
-                updated_at=current_timestamp,
-            )
-        )
-
-        desired_primary_id = primary_id
-        for target in targets:
-            connection_type = str(target.get('connection_type') or 'remote_nut')
-            target_source = 'wizard_remote' if connection_type == 'remote_nut' else 'wizard_local'
-            target_mode = 'netclient' if connection_type == 'remote_nut' else normalize_target_mode(nut_mode)
-            target_host = str(target.get('host') or '').strip() or '127.0.0.1'
-            target_port = coerce_int(target.get('port'), 3493, 1, 65535)
-            if connection_type != 'remote_nut':
-                target_host = '127.0.0.1'
-                target_port = 3493
-
-            if (
-                target['ups_name'] == primary_ups_name and
-                target_host == primary_host and
-                target_port == primary_port
-            ):
-                continue
-
-            target_insert = monitor_targets.insert().values(
-                name=next_target_name(target['name']),
-                ups_name=target['ups_name'],
-                host=target_host,
-                port=target_port,
-                nut_mode=target_mode,
-                command_path=command_path,
-                source=target_source,
-                enabled=target['enabled'],
-                is_primary=target['is_primary'],
-                location_enabled=bool(target.get('location_enabled', False)),
-                location=str(target.get('location') or '').strip() if target.get('location_enabled') else '',
-                location_country=str(target.get('location_country') or '').strip() if target.get('location_enabled') else '',
-                location_region=str(target.get('location_region') or '').strip() if target.get('location_enabled') else '',
-                location_city=str(target.get('location_city') or '').strip() if target.get('location_enabled') else '',
-                location_postal_code=str(target.get('location_postal_code') or '').strip() if target.get('location_enabled') else '',
-                location_address=str(target.get('location_address') or '').strip() if target.get('location_enabled') else '',
-                location_latitude=(
-                    coerce_optional_coordinate(target.get('location_latitude'), -90.0, 90.0)
-                    if target.get('location_enabled')
-                    else None
-                ),
-                location_longitude=(
-                    coerce_optional_coordinate(target.get('location_longitude'), -180.0, 180.0)
-                    if target.get('location_enabled')
-                    else None
-                ),
-                last_test_status=None,
-                last_test_error=None,
-                created_at=current_timestamp,
-                updated_at=current_timestamp,
-            )
-            target_id = conn.execute(target_insert).inserted_primary_key[0]
-            inserted_count += 1
-            saved_targets.append(
-                {
-                    'id': target_id,
-                    'is_primary': bool(target.get('is_primary', False)),
-                    'timezone': normalize_timezone_name(target.get('timezone') or primary_timezone, fallback=primary_timezone),
-                    'currency': normalize_currency_code(target.get('currency'), fallback=primary_currency),
-                    'polling_interval': target['polling_interval'],
-                    'ups_realpower_nominal': coerce_optional_positive_int(target.get('ups_realpower_nominal')),
-                }
-            )
-
-            separate_db_path = None
-            conn.execute(
-                monitor_policies.insert().values(
-                    target_id=target_id,
-                    db_strategy='shared',
-                    shard_granularity='month',
-                    separate_db_path=separate_db_path,
-                    polling_interval=target['polling_interval'],
-                    retention_days=target['retention_days'],
-                    notify_scope=target['notify_scope'],
-                    created_at=current_timestamp,
-                    updated_at=current_timestamp,
-                )
-            )
-
-            if target['is_primary']:
-                desired_primary_id = target_id
-
-        conn.execute(monitor_targets.update().values(is_primary=False))
-        conn.execute(
-            monitor_targets.update()
-            .where(monitor_targets.c.id == desired_primary_id)
-            .values(is_primary=True)
-        )
-        for item in saved_targets:
-            item['is_primary'] = int(item.get('id')) == int(desired_primary_id)
-
-    logger.info(
-        f"Saved Multi-NUT setup targets: total={inserted_count}, primary_target_id={desired_primary_id}"
-    )
+    logger.info(f"Saved Multi-NUT setup targets: total={len(target_ids)}, primary_target_id={target_ids[0]}")
     return saved_targets
 
 
@@ -1644,6 +1425,7 @@ def save_variable_options_from_setup(
                 variable_config.delete()
                 .where(variable_config.c.target_id.isnot(None))
                 .where(~variable_config.c.target_id.in_(unique_target_ids))
+                .where(text('target_id NOT IN (SELECT id FROM ups_monitor_targets)'))
             )
             for item in normalized_targets:
                 target_id = item.get('id')
@@ -1688,11 +1470,6 @@ def save_variable_options_from_setup(
         conn.execute(
             variable_config.delete()
             .where(variable_config.c.target_id.is_(None))
-        )
-        conn.execute(
-            variable_config.delete()
-            .where(variable_config.c.target_id.isnot(None))
-            .where(variable_config.c.target_id != resolved_target_id)
         )
         _upsert_row(
             conn,
@@ -1889,197 +1666,6 @@ def apply_primary_snmp_settings(conf_files, payload):
     return updated
 
 
-def normalize_monitor_credential(value, default_value):
-    """Normalize monitor credential and guarantee non-empty value."""
-    normalized = str(value or '').strip()
-    return normalized or default_value
-
-
-def normalize_monitor_role(value, default_value='slave'):
-    """Normalize monitor role and fallback to slave when invalid."""
-    normalized = str(value or '').strip().lower()
-    if normalized in {'master', 'slave'}:
-        return normalized
-    return default_value
-
-
-def normalize_monitor_line(line, default_username='monuser', default_password='monpass'):
-    """Normalize a MONITOR line to modern NUT format."""
-    stripped = line.strip()
-    if not stripped.startswith('MONITOR') or stripped.startswith('#'):
-        return line
-
-    leading_spaces = line[:len(line) - len(line.lstrip())]
-    content, inline_comment = stripped, ''
-    if '#' in stripped:
-        content, inline_comment = stripped.split('#', 1)
-        content = content.strip()
-        inline_comment = inline_comment.strip()
-
-    parts = content.split()
-    if len(parts) < 2:
-        return line
-
-    ups_spec = parts[1]
-    power_value = '1'
-    username = normalize_monitor_credential(default_username, 'monuser')
-    password = normalize_monitor_credential(default_password, 'monpass')
-    role = 'slave'
-
-    remaining = parts[2:]
-    if remaining:
-        if remaining[0].isdigit():
-            power_value = str(max(1, int(remaining[0])))
-            remaining = remaining[1:]
-
-    if len(remaining) == 1:
-        token = remaining[0]
-        if token.lower() in {'master', 'slave'}:
-            role = token.lower()
-        else:
-            username = normalize_monitor_credential(token, username)
-    elif len(remaining) == 2:
-        username = normalize_monitor_credential(remaining[0], username)
-        if remaining[1].lower() in {'master', 'slave'}:
-            role = remaining[1].lower()
-        else:
-            password = normalize_monitor_credential(remaining[1], password)
-    elif len(remaining) >= 3:
-        username = normalize_monitor_credential(remaining[0], username)
-        password = normalize_monitor_credential(remaining[1], password)
-        role = normalize_monitor_role(remaining[2], role)
-
-    normalized = f"{leading_spaces}MONITOR {ups_spec} {power_value} {username} {password} {role}"
-    if inline_comment:
-        normalized += f"  # {inline_comment}"
-    return normalized
-
-
-def normalize_upsmon_conf_content(content, default_username='monuser', default_password='monpass'):
-    """Normalize all MONITOR lines in upsmon.conf content."""
-    if not content:
-        return content
-
-    lines = content.splitlines()
-    normalized_lines = [
-        normalize_monitor_line(
-            line,
-            default_username=default_username,
-            default_password=default_password,
-        )
-        for line in lines
-    ]
-    normalized_content = '\n'.join(normalized_lines)
-    if content.endswith('\n'):
-        normalized_content += '\n'
-    return normalized_content
-
-
-def render_monitor_line(ups_name, host, username, password, role):
-    """Render one MONITOR line for upsmon.conf."""
-    safe_username = normalize_monitor_credential(username, 'monuser')
-    safe_password = normalize_monitor_credential(password, 'monpass')
-    safe_role = normalize_monitor_role(role, 'slave')
-    return f"MONITOR {ups_name}@{host} 1 {safe_username} {safe_password} {safe_role}"
-
-
-def enforce_upsmon_notifycmd(upsmon_conf_content):
-    """Ensure upsmon.conf always points NOTIFYCMD to the active notifier script path."""
-    notifycmd_path = get_ups_notifier_command_path()
-    notifycmd_line = f"NOTIFYCMD {notifycmd_path}"
-    content = str(upsmon_conf_content or "")
-
-    if not content.strip():
-        return notifycmd_line + "\n"
-
-    notifycmd_pattern = re.compile(r"(?im)^\s*NOTIFYCMD\s+.+$")
-    if notifycmd_pattern.search(content):
-        return notifycmd_pattern.sub(notifycmd_line, content)
-
-    shutdowncmd_pattern = re.compile(r"(?im)^\s*SHUTDOWNCMD\s+.+$")
-    if shutdowncmd_pattern.search(content):
-        return shutdowncmd_pattern.sub(lambda match: f"{match.group(0)}\n{notifycmd_line}", content, count=1)
-
-    suffix = "" if content.endswith("\n") else "\n"
-    return content + suffix + notifycmd_line + "\n"
-
-
-def extend_upsd_users_monitor_permissions(
-    upsd_users_content,
-    primary_ups_name,
-    additional_local_targets,
-    monitor_username='monuser',
-    monitor_password='monpass',
-):
-    """Ensure monitor user block contains upsmon permissions for all local UPS names."""
-    target_names = []
-    primary_name = str(primary_ups_name or '').strip()
-    if primary_name:
-        target_names.append(primary_name)
-
-    for target in additional_local_targets or []:
-        ups_name = str(target.get('ups_name') or '').strip()
-        if ups_name and ups_name not in target_names:
-            target_names.append(ups_name)
-
-    if not target_names:
-        return upsd_users_content
-
-    username = str(monitor_username or '').strip() or 'monuser'
-    password = str(monitor_password or '').strip() or 'monpass'
-    content = str(upsd_users_content or '')
-    normalized_target_lines = [f"    upsmon {ups_name} = master" for ups_name in target_names]
-
-    if not content.strip():
-        return (
-            f"[{username}]\n"
-            f"    password = \"{password}\"\n"
-            + "\n".join(normalized_target_lines)
-            + "\n"
-        )
-
-    block_pattern = re.compile(
-        rf'(?ms)^(\s*\[{re.escape(username)}\]\s*\n)(.*?)(?=^\s*\[[^\]]+\]\s*$|\Z)'
-    )
-    match = block_pattern.search(content)
-    if not match:
-        suffix = '' if content.endswith('\n') else '\n'
-        return (
-            content
-            + suffix
-            + f"\n[{username}]\n"
-            + f"    password = \"{password}\"\n"
-            + "\n".join(normalized_target_lines)
-            + "\n"
-        )
-
-    header = match.group(1)
-    body = match.group(2) or ''
-    existing_target_names = {
-        str(item.group(1) or '').strip()
-        for item in re.finditer(r'(?im)^\s*upsmon\s+([^\s=]+)\s*=\s*master\s*$', body)
-        if str(item.group(1) or '').strip()
-    }
-    missing_lines = [
-        f"    upsmon {ups_name} = master"
-        for ups_name in target_names
-        if ups_name not in existing_target_names
-    ]
-
-    if not missing_lines:
-        return content
-
-    body_has_content = bool(body.strip())
-    updated_body = body
-    if body_has_content and not updated_body.endswith('\n'):
-        updated_body += '\n'
-    updated_body += "\n".join(missing_lines) + "\n"
-
-    start, end = match.span()
-    replacement = header + updated_body
-    return content[:start] + replacement + content[end:]
-
-
 def apply_multi_target_config_extensions(conf_files, nut_mode, data, multi_targets):
     """Apply additional local/remote target configuration to generated files."""
     if not multi_targets:
@@ -2141,21 +1727,15 @@ def apply_multi_target_config_extensions(conf_files, nut_mode, data, multi_targe
         updated['ups.conf'] = ups_conf
 
         upsd_users = updated.get('upsd.users', '') or ''
-        monitor_username = normalize_monitor_credential(
+        monitor_username = normalize_credential(
             data.get('monitor_username') or data.get('remote_user'),
             'monuser',
         )
-        monitor_password = normalize_monitor_credential(
+        monitor_password = normalize_credential(
             data.get('monitor_password') or data.get('remote_password'),
             'monpass',
         )
-        updated['upsd.users'] = extend_upsd_users_monitor_permissions(
-            upsd_users,
-            primary_ups_name=primary_ups_name,
-            additional_local_targets=local_targets,
-            monitor_username=monitor_username,
-            monitor_password=monitor_password,
-        )
+        updated['upsd.users'] = ensure_monitor_account(upsd_users, monitor_username, monitor_password)
 
     additional_monitor_lines = []
     for target in local_targets:
@@ -2170,8 +1750,8 @@ def apply_multi_target_config_extensions(conf_files, nut_mode, data, multi_targe
             render_monitor_line(
                 ups_name=ups_name,
                 host='localhost',
-                username='monuser',
-                password='monpass',
+                username=data.get('monitor_username'),
+                password=data.get('monitor_password'),
                 role='master',
             )
         )
@@ -2321,16 +1901,17 @@ def save_config():
                 })
 
             # Process mode-specific variables
+            data = with_local_credentials(data, nut_mode, config_dir)
             if nut_mode == 'standalone':
                 variables = {
                     'UPS_NAME': conf_manager.clean_variable_name(data.get('ups_name', 'ups')),
                     'DRIVER': conf_manager.clean_variable_name(data.get('ups_driver', 'usbhid-ups')),
                     'PORT': conf_manager.clean_variable_name(data.get('ups_port', 'auto')),
                     'DESCRIPTION': conf_manager.clean_variable_name(data.get('ups_desc', 'Local UPS')),
-                    'ADMIN_USERNAME': 'admin',
-                    'ADMIN_PASSWORD': 'adminpass',
-                    'MONITOR_USERNAME': 'monuser',
-                    'MONITOR_PASSWORD': 'monpass',
+                    'ADMIN_USERNAME': data['admin_user'],
+                    'ADMIN_PASSWORD': data['admin_password'],
+                    'MONITOR_USERNAME': data['monitor_username'],
+                    'MONITOR_PASSWORD': data['monitor_password'],
                     'ADDITIONAL_USERS': '',
                     'UPS_HOST': 'localhost',
                     'SERVER_ADDRESS': conf_manager.clean_variable_name(data.get('server_address', '127.0.0.1'))
@@ -2343,17 +1924,17 @@ def save_config():
                     'DESCRIPTION': conf_manager.clean_variable_name(data.get('ups_desc', 'Network UPS')),
                     'LISTEN_ADDRESS': conf_manager.clean_variable_name(data.get('listen_address', '0.0.0.0')),
                     'LISTEN_PORT': conf_manager.clean_variable_name(data.get('listen_port', '3493')),
-                    'ADMIN_USERNAME': conf_manager.clean_variable_name(data.get('admin_user', 'admin')),
-                    'ADMIN_PASSWORD': conf_manager.clean_variable_name(data.get('admin_password', '')),
-                    'MONITOR_USERNAME': 'monuser',
-                    'MONITOR_PASSWORD': 'monpass',
+                    'ADMIN_USERNAME': conf_manager.clean_variable_name(data['admin_user']),
+                    'ADMIN_PASSWORD': data['admin_password'],
+                    'MONITOR_USERNAME': data['monitor_username'],
+                    'MONITOR_PASSWORD': data['monitor_password'],
                     'ADDITIONAL_USERS': '',
                     'UPS_HOST': 'localhost',
                     'SERVER_ADDRESS': conf_manager.clean_variable_name(data.get('server_address', '127.0.0.1'))
                 }
             elif nut_mode == 'netclient':
                 remote_username = conf_manager.clean_variable_name(data.get('remote_user', 'monuser')) or 'monuser'
-                remote_password = conf_manager.clean_variable_name(data.get('remote_password', 'monpass')) or 'monpass'
+                remote_password = data.get('remote_password', 'monpass') or 'monpass'
                 variables = {
                     'UPS_NAME': conf_manager.clean_variable_name(data.get('remote_ups_name', 'ups')),
                     'UPS_HOST': conf_manager.clean_variable_name(data.get('remote_host', 'localhost')),
@@ -2386,13 +1967,13 @@ def save_config():
 
                 if username and password:
                     additional_users_config += f"\n[{username}]\n"
-                    additional_users_config += f"    password = \"{password}\"\n"
+                    additional_users_config += f"    password = \"{escape_value(password)}\"\n"
 
                     if is_admin:
                         additional_users_config += "    actions = SET\n"
                         additional_users_config += "    instcmds = ALL\n"
                     else:
-                        additional_users_config += f"    upsmon {variables['UPS_NAME']} = slave\n"
+                        additional_users_config += "    upsmon secondary\n"
 
             variables['ADDITIONAL_USERS'] = additional_users_config
 
@@ -2471,16 +2052,18 @@ def save_config():
                     'message': str(ext_error),
                 }), 400
 
-        default_monitor_username = normalize_monitor_credential(
+        default_monitor_username = normalize_credential(
             data.get('monitor_username') or data.get('remote_user'),
             'monuser',
         )
-        default_monitor_password = normalize_monitor_credential(
+        default_monitor_password = normalize_credential(
             data.get('monitor_password') or data.get('remote_password'),
             'monpass',
         )
-        conf_files['upsmon.conf'] = enforce_upsmon_notifycmd(conf_files.get('upsmon.conf', ''))
-        conf_files['upsmon.conf'] = normalize_upsmon_conf_content(
+        if not has_direct_config:
+            conf_files['ups.conf'] = drop_unsupported_pollfreq(conf_files.get('ups.conf', ''))
+        conf_files['upsmon.conf'] = enforce_notifycmd(conf_files.get('upsmon.conf', ''))
+        conf_files['upsmon.conf'] = normalize_upsmon_conf(
             conf_files.get('upsmon.conf', ''),
             default_username=default_monitor_username,
             default_password=default_monitor_password,
@@ -2523,13 +2106,12 @@ def save_config():
                 file_path = os.path.join(config_dir, filename)
                 try:
                     if filename == 'upsmon.conf':
-                        content = enforce_upsmon_notifycmd(content)
-                        content = normalize_upsmon_conf_content(content)
+                        content = enforce_notifycmd(content)
+                        content = normalize_upsmon_conf(content)
                     with open(file_path, 'w') as f:
+                        # The file may hold passwords: only its owner and the NUT group read it.
+                        os.chmod(file_path, 0o640)
                         f.write(content)
-                    
-                    # Set file permissions to ensure NUT can access it
-                    os.chmod(file_path, S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH)  # 0775
                     
                     logger.info(f"Saved configuration file: {file_path}")
                     saved_files.append(filename)
@@ -2739,7 +2321,7 @@ def save_config():
                 return jsonify({
                     'status': 'error',
                     'message': f"Failed to create database table: {str(orm_error)}"
-                })
+                }), 500
                 
             except Exception as e:
                 logger.error(f"Error saving configuration to database: {str(e)}")
@@ -2757,14 +2339,14 @@ def save_config():
             return jsonify({
                 'status': 'error',
                 'message': f"Error saving configuration: {str(e)}"
-            })
+            }), 500
     
     except Exception as e:
         logger.error(f"Error saving configuration: {str(e)}")
         return jsonify({
             'status': 'error',
             'message': f'Error saving configuration: {str(e)}'
-        })
+        }), 500
 
 @nut_config_bp.route('/api/setup/generate-preview', methods=['POST'])
 def generate_config_preview():
@@ -2815,6 +2397,7 @@ def generate_config_preview():
             }), 400
         
         # Prepare variables for template rendering
+        data = with_local_credentials(data, mode, NUT_CONF_DIR)
         variables = {}
         
         # Common variables
@@ -2823,23 +2406,21 @@ def generate_config_preview():
             variables['DRIVER'] = data.get('ups_driver', 'usbhid-ups')
             variables['PORT'] = data.get('ups_port', 'auto')
             variables['DESCRIPTION'] = data.get('ups_desc', '')
+            variables['ADMIN_USERNAME'] = data['admin_user']
+            variables['ADMIN_PASSWORD'] = data['admin_password']
+            variables['MONITOR_USERNAME'] = data['monitor_username']
+            variables['MONITOR_PASSWORD'] = data['monitor_password']
             
         # Mode-specific variables
         if mode == 'standalone':
             variables['SERVER_ADDRESS'] = data.get('server_address', '127.0.0.1')
             variables['UPS_HOST'] = 'localhost'
-            variables['MONITOR_USERNAME'] = data.get('monitor_username', 'monuser') or 'monuser'
-            variables['MONITOR_PASSWORD'] = data.get('monitor_password', 'monpass') or 'monpass'
             
         elif mode == 'netserver':
             variables['SERVER_ADDRESS'] = data.get('server_address', '127.0.0.1')
             variables['UPS_HOST'] = 'localhost'
             variables['LISTEN_ADDRESS'] = data.get('listen_address', '0.0.0.0')
             variables['LISTEN_PORT'] = data.get('listen_port', '3493')
-            variables['ADMIN_USERNAME'] = data.get('admin_user', 'admin')
-            variables['ADMIN_PASSWORD'] = data.get('admin_password', 'adminpass')
-            variables['MONITOR_USERNAME'] = data.get('monitor_username', 'monuser') or 'monuser'
-            variables['MONITOR_PASSWORD'] = data.get('monitor_password', 'monpass') or 'monpass'
         
         elif mode == 'netclient':
             remote_username = data.get('remote_user', 'monuser') or 'monuser'
@@ -2886,16 +2467,17 @@ def generate_config_preview():
                     'message': str(ext_error),
                 }), 400
 
-        default_monitor_username = normalize_monitor_credential(
+        default_monitor_username = normalize_credential(
             data.get('monitor_username') or data.get('remote_user'),
             'monuser',
         )
-        default_monitor_password = normalize_monitor_credential(
+        default_monitor_password = normalize_credential(
             data.get('monitor_password') or data.get('remote_password'),
             'monpass',
         )
-        config_files['upsmon.conf'] = enforce_upsmon_notifycmd(config_files.get('upsmon.conf', ''))
-        config_files['upsmon.conf'] = normalize_upsmon_conf_content(
+        config_files['ups.conf'] = drop_unsupported_pollfreq(config_files.get('ups.conf', ''))
+        config_files['upsmon.conf'] = enforce_notifycmd(config_files.get('upsmon.conf', ''))
+        config_files['upsmon.conf'] = normalize_upsmon_conf(
             config_files.get('upsmon.conf', ''),
             default_username=default_monitor_username,
             default_password=default_monitor_password,

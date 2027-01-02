@@ -13,7 +13,6 @@ from .mail import (
     EmailNotifier,
     handle_notification,
     send_email,
-    get_encryption_key,
     get_msmtp_config,
     format_runtime,
     get_battery_duration,
@@ -23,7 +22,6 @@ from .mail import (
     calculate_battery_efficiency,
     validate_emails,
     get_current_email_settings,
-    load_encryption_key,
 )
 from .mail import logger as mail_logger
 from .api_mail import register_mail_api_routes
@@ -99,11 +97,10 @@ __all__ = [
     'MailConfig', 'test_email_config', 'save_mail_config',
     'init_notification_settings', 'get_notification_settings', 'test_notification',
     'NotificationSettings', 'EmailNotifier', 'handle_notification',
-    'register_mail_api_routes', 'send_email', 'email_providers', 'get_encryption_key', 'get_msmtp_config',
+    'register_mail_api_routes', 'send_email', 'email_providers', 'get_msmtp_config',
     'format_runtime', 'get_battery_duration', 'get_last_known_status', 'get_comm_duration',
     'get_battery_age', 'calculate_battery_efficiency', 'validate_emails', 'get_current_email_settings',
     'get_provider_config', 'get_all_providers', 'add_provider', 
     'update_provider', 'remove_provider',
-    'get_mail_config_model', 'get_notification_settings_model', 'init_mail_models',
-    'load_encryption_key'
+    'get_mail_config_model', 'get_notification_settings_model', 'init_mail_models'
 ]

@@ -4,10 +4,10 @@ import { Link } from 'react-router-dom'
 
 import type { Overview } from '../../../lib/api/overview'
 import { useAppStore } from '../../../store/appStore'
-import { convertUtcTimeToLocal } from '../mainPageSupport'
 import { ConsoleCard } from './ConsoleCard'
 import { formatDay } from './consoleFormat'
 import { STATE_COLORS } from './consoleReading'
+import { nextSchedule } from '../nextSchedule'
 import type { ConsoleData } from './useConsoleData'
 
 type HealthItem = {
@@ -68,7 +68,7 @@ function healthItems(data: ConsoleData, overview: Overview, server: string): Hea
     })
   }
 
-  if (panel) {
+  if (panel && !panel.unavailable.alerts) {
     const channels = [...new Set(panel.alerts.flatMap((alert) => alert.channels))]
     items.push({
       name: 'Notifications',
@@ -77,11 +77,14 @@ function healthItems(data: ConsoleData, overview: Overview, server: string): Hea
       color: channels.length ? GOOD : IDLE,
       to: '/settings?view=system',
     })
-    const next = panel.schedules[0]
+  }
+
+  if (panel && !panel.unavailable.schedules) {
+    const next = nextSchedule(panel.schedules)
     items.push({
       name: 'Reports',
       status: next ? 'Scheduled' : 'Off',
-      detail: next ? `At ${convertUtcTimeToLocal(next.time, overview.timezone)}` : '',
+      detail: next ? `At ${next.time}` : '',
       color: next ? GOOD : IDLE,
       to: '/reports',
     })

@@ -6,6 +6,7 @@ Implements core runtime logic and helpers used by this feature.
 import os
 import re
 from flask import current_app
+from .monitor_lines import escape_value
 
 class NUTConfManager:
     """
@@ -74,14 +75,13 @@ class NUTConfManager:
             
             # Log variables for debugging
             current_app.logger.debug(f"Rendering template {template_path}")
-            current_app.logger.debug(f"Variables: {variables}")
             
             # Replace variables in the template
             for key, value in variables.items():
                 placeholder = '{{%s}}' % key
                 if placeholder in content:
-                    current_app.logger.debug(f"Replacing {placeholder} with {value}")
-                    content = content.replace(placeholder, str(value))
+                    text = escape_value(value) if key.endswith('_PASSWORD') else str(value)
+                    content = content.replace(placeholder, text)
                 else:
                     current_app.logger.debug(f"Placeholder {placeholder} not found in template")
             
@@ -93,9 +93,7 @@ class NUTConfManager:
                 # Auto-replace common placeholders with sensible defaults
                 common_defaults = {
                     'ADMIN_USERNAME': 'admin',
-                    'ADMIN_PASSWORD': 'adminpass',
                     'MONITOR_USERNAME': 'monuser',
-                    'MONITOR_PASSWORD': 'monpass',
                     'UPS_NAME': 'ups',
                     'DRIVER': 'usbhid-ups',
                     'PORT': 'auto',

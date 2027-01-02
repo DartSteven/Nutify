@@ -6,6 +6,7 @@
 
 import { createRealtimeWindow, type PeriodMode, type PeriodSelection } from '../../components/PeriodToolbar'
 import { asNullableNumber, asNumber } from '../../lib/utils/numbers'
+import { asRecord } from '../../lib/utils/records'
 
 export type CostDistribution = {
   morning: number
@@ -140,13 +141,6 @@ function nextBucketLevel(level: EnergyBucketLevel): EnergyBucketLevel | null {
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
-}
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
 }
 
 export function normalizeCurrencyCode(value: unknown, fallback = 'EUR'): string {

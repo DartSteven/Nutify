@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from os import environ
 from threading import Lock
 from typing import Dict, List, Optional
+from core.numbers_util import to_float
 
 
 @dataclass
@@ -47,13 +48,6 @@ NOCOMM_FAILURE_THRESHOLD = max(
 )
 
 
-def _safe_float(value) -> Optional[float]:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def parse_status_tokens(status_value: object) -> set[str]:
     normalized = str(status_value or '').upper().strip()
     if not normalized:
@@ -70,8 +64,8 @@ def _derive_power_state(metrics: Dict[str, object]) -> Optional[_PowerState]:
     replace_battery = bool({'RB', 'REPLBATT'} & tokens)
     forced_shutdown = 'FSD' in tokens
 
-    battery_charge = _safe_float(metrics.get('battery_charge'))
-    battery_charge_low = _safe_float(metrics.get('battery_charge_low'))
+    battery_charge = to_float(metrics.get('battery_charge'))
+    battery_charge_low = to_float(metrics.get('battery_charge_low'))
     if (
         on_battery
         and battery_charge is not None

@@ -9,10 +9,6 @@ import tempfile
 import os
 from html import escape
 from ..db.ups import db, get_ups_data, UPSData as DotDict
-from cryptography.fernet import Fernet
-import base64
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from flask import render_template, current_app
 from ..settings import (
     MSMTP_PATH,
@@ -41,129 +37,20 @@ from core.notifications import (
 import pytz
 import traceback
 from .mime_message_builder import build_html_email_message
+from core.numbers_util import number_in_text, to_float
 
 logger.info("📨 Initializing mail")
 
 try:
     # Use the original subprocess module to avoid eventlet GreenFileIO incompatibilities.
     from eventlet import patcher as eventlet_patcher
-    _subprocess_module = eventlet_patcher.original("subprocess")
+    _subprocess_module = (
+        eventlet_patcher.original("subprocess")
+        if eventlet_patcher.is_monkey_patched("thread")
+        else subprocess
+    )
 except Exception:
     _subprocess_module = subprocess
-
-# Secret key - will be loaded from app.py's Flask app.config
-SECRET_KEY = None
-
-# Get secret key ONLY from Flask app config (set in app.py)
-def load_encryption_key():
-    """
-    Load encryption key strictly from Flask app.config['SECRET_KEY'].
-    
-    This function will ONLY use the SECRET_KEY set in the environment.
-    NO fallbacks are provided - if SECRET_KEY is not in the environment, 
-    encryption features will be disabled.
-    
-    Returns:
-        bool: True if SECRET_KEY was successfully loaded, False otherwise
-    """
-    global SECRET_KEY
-    
-    # Only check for Flask app config - this is the ONLY valid source
-    try:
-        if current_app and current_app.config.get('SECRET_KEY'):
-            secret_key = current_app.config.get('SECRET_KEY')
-            if secret_key:
-                # Ensure SECRET_KEY is stored as bytes
-                SECRET_KEY = secret_key.encode() if isinstance(secret_key, str) else secret_key
-                
-                logger.info("🔑 Secret key loaded from Flask app config")
-                
-                # Verify the key is valid by creating a test Fernet instance
-                try:
-                    kdf = PBKDF2HMAC(
-                        algorithm=hashes.SHA256(),
-                        length=32,
-                        salt=b'fixed-salt',
-                        iterations=100000,
-                    )
-                    key = base64.urlsafe_b64encode(kdf.derive(SECRET_KEY))
-                    Fernet(key)  # This will raise an exception if the key is invalid
-                    logger.debug("✅ SECRET_KEY validation successful - encryption is available")
-                    return True
-                except Exception as key_err:
-                    logger.error(f"❌ SECRET_KEY loaded but is invalid: {str(key_err)}")
-                    SECRET_KEY = None
-                    return False
-            else:
-                logger.warning("⚠️ SECRET_KEY in app config is empty")
-        else:
-            logger.warning("⚠️ SECRET_KEY not found in app config")
-    except Exception as app_error:
-        logger.warning(f"Could not get SECRET_KEY from Flask app config: {str(app_error)}")
-    
-    # If SECRET_KEY not found in environment - no fallback, just fail gracefully
-    logger.warning("⚠️ SECRET_KEY not available - must be set in environment")
-    logger.warning("Encryption will be unavailable until SECRET_KEY is properly set in environment")
-    return False
-
-
-def get_encryption_key():
-    """
-    Generates an encryption key from SECRET_KEY.
-    
-    Always tries to get the most current SECRET_KEY from Flask's current_app.config.
-    Only falls back to the global SECRET_KEY if current_app is not available.
-    
-    Returns:
-        Fernet: An encryption key derived from SECRET_KEY
-        
-    Raises:
-        RuntimeError: If SECRET_KEY is not available
-    """
-    # Always try to get the SECRET_KEY directly from Flask's current_app first
-    try:
-        if current_app and current_app.config.get('SECRET_KEY'):
-            secret_key = current_app.config.get('SECRET_KEY')
-            if secret_key:
-                secret_key_bytes = secret_key.encode() if isinstance(secret_key, str) else secret_key
-                logger.debug("Using SECRET_KEY directly from Flask's current_app.config")
-                
-                # Use the SECRET_KEY from environment to derive the encryption key
-                kdf = PBKDF2HMAC(
-                    algorithm=hashes.SHA256(),
-                    length=32,
-                    salt=b'fixed-salt',
-                    iterations=100000,
-                )
-                
-                key = base64.urlsafe_b64encode(kdf.derive(secret_key_bytes))
-                return Fernet(key)
-    except Exception:
-        logger.debug("Could not get SECRET_KEY from current_app, falling back to global SECRET_KEY")
-    
-    # Fall back to global SECRET_KEY if current_app is not available
-    
-    # If we don't have a key, try to load it one more time
-    if SECRET_KEY is None:
-        load_encryption_key()
-    
-    # If SECRET_KEY is still not available, fail explicitly
-    if SECRET_KEY is None:
-        raise RuntimeError("SECRET_KEY is not available. Password encryption is disabled.")
-    
-    # Use the SECRET_KEY from environment to derive the encryption key
-    kdf = PBKDF2HMAC(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=b'fixed-salt',
-        iterations=100000,
-    )
-    
-    key = base64.urlsafe_b64encode(kdf.derive(SECRET_KEY))
-    return Fernet(key)
-
-# Load encryption key on module initialization
-load_encryption_key()
 
 # Initialize timezone variable - will be updated when app context is available
 tz = None
@@ -172,7 +59,6 @@ tz = None
 
 def get_timezone():
     """Safely get the timezone from Flask app context"""
-    from flask import current_app
     if hasattr(current_app, 'CACHE_TIMEZONE'):
         return current_app.CACHE_TIMEZONE
     # No fallback - returning None to indicate missing timezone
@@ -257,13 +143,6 @@ def ensure_notification_setting(notification_model, event_type, target_id=None):
         )
         query, _ = scoped_notification_query(notification_model, scoped_target_id)
         return query.filter(notification_model.event_type == normalized_event).first()
-
-
-def _safe_float(value, default=0.0):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _coerce_bool(value, default=False):
@@ -418,13 +297,6 @@ def _build_target_scoped_ups_data(raw_target_id=None, ups_name=None):
             'battery_type': 'Unknown',
             'battery_mfr_date': '',
             'battery_date': '',
-            'battery_charge': 0.0,
-            'battery_voltage': 0.0,
-            'battery_runtime': 0.0,
-            'battery_runtime_low': 0.0,
-            'input_voltage': 0.0,
-            'ups_load': 0.0,
-            'ups_realpower': 0.0,
         })
 
     try:
@@ -446,13 +318,13 @@ def _build_target_scoped_ups_data(raw_target_id=None, ups_name=None):
             'battery_type': str(metric('battery_type', 'Unknown')),
             'battery_mfr_date': str(metric('battery_mfr_date', '')),
             'battery_date': str(metric('battery_date', '')),
-            'battery_charge': _safe_float(metric('battery_charge', 0.0), 0.0),
-            'battery_voltage': _safe_float(metric('battery_voltage', 0.0), 0.0),
-            'battery_runtime': _safe_float(metric('battery_runtime', 0.0), 0.0),
-            'battery_runtime_low': _safe_float(metric('battery_runtime_low', 0.0), 0.0),
-            'input_voltage': _safe_float(metric('input_voltage', 0.0), 0.0),
-            'ups_load': _safe_float(metric('ups_load', 0.0), 0.0),
-            'ups_realpower': _safe_float(metric('ups_realpower', 0.0), 0.0),
+            'battery_charge': to_float(metric('battery_charge')),
+            'battery_voltage': to_float(metric('battery_voltage')),
+            'battery_runtime': to_float(metric('battery_runtime')),
+            'battery_runtime_low': to_float(metric('battery_runtime_low')),
+            'input_voltage': to_float(metric('input_voltage')),
+            'ups_load': to_float(metric('ups_load')),
+            'ups_realpower': to_float(metric('ups_realpower')),
         }
 
         if target and getattr(target, 'last_test_status', None) is False:
@@ -486,6 +358,11 @@ def _extract_msmtp_domain(from_email, smtp_server):
 
     raise ValueError("Unable to derive a valid SMTP domain")
 
+_MSMTP_FIELDS = frozenset({
+    'smtp_server', 'host', 'smtp_port', 'port', 'username', 'password', 'from_email', 'from_addr',
+})
+
+
 def get_msmtp_config(config_data):
     """Generate msmtp configuration based on provider and settings"""
     provider = str(config_data.get('provider', '') or '').strip()
@@ -511,6 +388,11 @@ def get_msmtp_config(config_data):
     if password is None:
         password = ''
     password = str(password)
+    for field, value in {**config_data, 'password': password}.items():
+        if isinstance(value, str) and field in _MSMTP_FIELDS and any(ord(char) < 32 or ord(char) == 127 for char in value):
+            # A line break would add directives of its own to the configuration.
+            raise ValueError(f"The SMTP field '{field}' contains invalid characters")
+
     if bool(username) != bool(password.strip()):
         if username:
             raise ValueError("SMTP password is required when username is set")
@@ -714,115 +596,28 @@ def test_email_config(config_data):
         logger.debug(f"📧 Username: {username}")
         logger.debug(f"📧 From Email: {from_email}")
 
-        # Generate msmtp configuration
-        config_content = get_msmtp_config(config_data)
-        
-        # Create temporary configuration file
-        with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
-            f.write(config_content)
-            config_file = f.name
-            logger.debug(f"📄 Created temporary config file: {config_file}")
-            
-            # Log sanitized config content (mask password)
-            sanitized_config = config_content
-            if config_data.get('password'):
-                # Check if password is None or empty
-                if config_data['password'] is None:
-                    logger.error("❌ Password is None in config_data")
-                elif config_data['password'] == '':
-                    logger.error("❌ Password is empty string in config_data")
-                else:
-                    logger.debug(f"✅ Password is present and not empty (length: {len(config_data['password'])})")
-                sanitized_config = sanitized_config.replace(str(config_data['password']), '********')
-            else:
-                logger.debug("SMTP authentication disabled for this configuration")
-            logger.debug(f"📄 Config file content:\n{sanitized_config}")
+        scoped_target_id = resolve_mail_target_id(config_data.get('target_id'))
+        ups_data, _resolved_target_id, _resolved_target = _build_target_scoped_ups_data(scoped_target_id)
+        now = datetime.now(get_timezone())
+        email_body = render_template(
+            'dashboard/mail/test_template.html',
+            ups_model=getattr(ups_data, 'device_model', 'N/A'),
+            ups_serial=getattr(ups_data, 'device_serial', 'N/A'),
+            test_date=now.strftime('%Y-%m-%d %H:%M:%S'),
+            current_year=now.year,
+            server_name=get_server_name(),
+        )
 
-        # Create a temporary file for the email content
-        with tempfile.NamedTemporaryFile(mode='w', delete=False) as f:
-            scoped_target_id = resolve_mail_target_id(config_data.get('target_id'))
-            ups_data, _resolved_target_id, _resolved_target = _build_target_scoped_ups_data(scoped_target_id)
-            
-            # Get server name directly from settings function that's guaranteed to exist
-            server_name = get_server_name()
-            logger.debug(f"📧 Using server name for test email: {server_name}")
-            
-            email_body = render_template('dashboard/mail/test_template.html', 
-                ups_model=getattr(ups_data, 'device_model', 'N/A'),
-                ups_serial=getattr(ups_data, 'device_serial', 'N/A'),
-                test_date=datetime.now(get_timezone()).strftime('%Y-%m-%d %H:%M:%S'),
-                current_year=datetime.now(get_timezone()).year,
-                server_name=server_name
-            )
-            
-            # Get provider display name for the subject
-            provider_display_name = ''
-            if config_data.get('provider'):
-                provider_info = email_providers.get(str(config_data['provider']).strip().lower())
-                if provider_info and 'displayName' in provider_info:
-                    provider_display_name = provider_info['displayName']
-                else:
-                    # Fallback to capitalize the provider name if displayName is not available
-                    provider_display_name = config_data['provider'].capitalize()
-            
-            subject_prefix = f"{provider_display_name} " if provider_display_name else ""
-            
-            email_content = f"""Subject: {subject_prefix}Test Email from UPS Monitor
-From: {config_data['from_name']} <{config_data['from_email']}>
-To: {to_email}
-Content-Type: text/html; charset=utf-8
+        provider_key = str(config_data['provider']).strip()
+        provider_info = email_providers.get(provider_key.lower()) or {}
+        provider_name = provider_info.get('displayName') or provider_key.capitalize()
+        subject = f"{provider_name} Test Email from UPS Monitor".strip()
 
-{email_body}
-"""
-            f.write(email_content)
-            email_file = f.name
-            logger.debug(f"📄 Created temporary email file: {email_file}")
-            logger.debug(f"📄 Email content:\n{email_content}")
-
-        # Send the test email using msmtp
-        cmd = [MSMTP_PATH, '-C', config_file, to_email]
-        logger.debug(f"🚀 Running msmtp command: {' '.join(cmd)}")
-        
-        with open(email_file, 'rb') as f:
-            process = _subprocess_module.Popen(
-                cmd,
-                stdin=f,
-                stdout=_subprocess_module.PIPE,
-                stderr=_subprocess_module.PIPE
-            )
-            process.wait()
-            stdout = process.stdout.read() if process.stdout else b""
-            stderr = process.stderr.read() if process.stderr else b""
-        
-        # Log msmtp output
-        if stdout:
-            logger.debug(f"📤 msmtp stdout:\n{stdout.decode()}")
-        if stderr:
-            logger.debug(f"📥 msmtp stderr:\n{stderr.decode()}")
-        
-        # Clean up the temporary files
-        os.unlink(config_file)
-        os.unlink(email_file)
-        logger.debug("🧹 Cleaned up temporary files")
-        
-        if process.returncode == 0:
-            logger.info("✅ Test email sent successfully")
-            # Update the test status in the database
-            config_id = config_data.get('id')
-            if config_id:
-                mail_model = get_mail_config_model()
-                mail_query, _ = scoped_mail_query(mail_model, config_data.get('target_id'))
-                existing_config = mail_query.filter(mail_model.id == int(config_id)).first()
-                if existing_config:
-                    db.session.commit()
+        success, message = send_email(to_email, subject, email_body, config_data)
+        if success:
             return True, "Test email sent successfully"
-        else:
-            error = stderr.decode()
-            logger.error(f"❌ Failed to send test email: {error}")
-            # Use the interpret_email_error function to get a user-friendly error message
-            user_friendly_error = interpret_email_error(error)
-            return False, user_friendly_error
-            
+        return False, interpret_email_error(message)
+
     except Exception as e:
         logger.error(f"❌ Error testing email config: {str(e)}", exc_info=True)
         # Use the interpret_email_error function for exceptions as well
@@ -1241,7 +1036,7 @@ class EmailNotifier:
             # Add specific data based on the event type
             if event_type in ['ONBATT', 'ONLINE', 'LOWBATT', 'SHUTDOWN']:
                 # Format battery charge
-                battery_charge = f"{ups_data.battery_charge:.1f}%" if getattr(ups_data, 'battery_charge', None) else "N/A"
+                battery_charge = f"{ups_data.battery_charge:.1f}%" if getattr(ups_data, 'battery_charge', None) is not None else "N/A"
                 
                 # Calculate runtime estimate with fallbacks
                 runtime_estimate = "N/A"
@@ -1256,16 +1051,11 @@ class EmailNotifier:
                     runtime_estimate = format_runtime(ups_data.battery_runtime_low)
                     logger.debug(f"Using battery_runtime_low for runtime_estimate: {runtime_estimate}")
                 
-                # Third try: Estimate from battery charge (1% = 1 minute, rough approximation)
-                elif getattr(ups_data, 'battery_charge', 0) and ups_data.battery_charge > 0:
-                    runtime_estimate = estimate_runtime_from_charge(ups_data.battery_charge)
-                    logger.debug(f"Estimated runtime from battery charge: {runtime_estimate}")
-                
                 # Update the data dictionary
                 base_data.update({
                     'battery_charge': battery_charge,
-                    'input_voltage': f"{ups_data.input_voltage:.1f}V" if getattr(ups_data, 'input_voltage', None) else "N/A",
-                    'battery_voltage': f"{ups_data.battery_voltage:.1f}V" if getattr(ups_data, 'battery_voltage', None) else "N/A",
+                    'input_voltage': f"{ups_data.input_voltage:.1f}V" if getattr(ups_data, 'input_voltage', None) is not None else "N/A",
+                    'battery_voltage': f"{ups_data.battery_voltage:.1f}V" if getattr(ups_data, 'battery_voltage', None) is not None else "N/A",
                     'runtime_estimate': runtime_estimate,
                     'battery_duration': get_battery_duration(resolved_target_id)
                 })
@@ -1274,8 +1064,8 @@ class EmailNotifier:
                 base_data.update({
                     'battery_age': get_battery_age(resolved_target_id),
                     'battery_efficiency': calculate_battery_efficiency(resolved_target_id),
-                    'battery_capacity': f"{ups_data.battery_charge:.1f}%" if getattr(ups_data, 'battery_charge', None) else "N/A",
-                    'battery_voltage': f"{ups_data.battery_voltage:.1f}V" if getattr(ups_data, 'battery_voltage', None) else "N/A"
+                    'battery_capacity': f"{ups_data.battery_charge:.1f}%" if getattr(ups_data, 'battery_charge', None) is not None else "N/A",
+                    'battery_voltage': f"{ups_data.battery_voltage:.1f}V" if getattr(ups_data, 'battery_voltage', None) is not None else "N/A"
                 })
             
             if event_type in ['NOCOMM', 'COMMBAD', 'COMMOK']:
@@ -1286,8 +1076,8 @@ class EmailNotifier:
                 # Add battery data only for COMMOK
                 if event_type == 'COMMOK':
                     base_data.update({
-                        'battery_charge': f"{ups_data.battery_charge:.1f}%" if getattr(ups_data, 'battery_charge', None) else "N/A",
-                        'battery_voltage': f"{ups_data.battery_voltage:.1f}V" if getattr(ups_data, 'battery_voltage', None) else "N/A"
+                        'battery_charge': f"{ups_data.battery_charge:.1f}%" if getattr(ups_data, 'battery_charge', None) is not None else "N/A",
+                        'battery_voltage': f"{ups_data.battery_voltage:.1f}V" if getattr(ups_data, 'battery_voltage', None) is not None else "N/A"
                     })
             
             logger.debug(f"Template data prepared for {event_type}: {base_data}")
@@ -1296,23 +1086,6 @@ class EmailNotifier:
         except Exception as e:
             logger.error(f"Error preparing template data: {str(e)}")
             return {}
-
-    @staticmethod
-    def _to_float(value):
-        if value is None:
-            return None
-        if isinstance(value, (int, float)):
-            return float(value)
-        raw = str(value).strip()
-        if not raw:
-            return None
-        cleaned = re.sub(r"[^0-9.+-]", "", raw)
-        if cleaned in {"", ".", "+", "-", "+.", "-."}:
-            return None
-        try:
-            return float(cleaned)
-        except (TypeError, ValueError):
-            return None
 
     @staticmethod
     def _build_notification_card_from_event_data(event_type: str, data: dict, target_id=None):
@@ -1329,9 +1102,9 @@ class EmailNotifier:
         else:
             event_timestamp = datetime.now(get_timezone())
 
-        runtime_seconds = EmailNotifier._to_float(data.get('battery_runtime'))
+        runtime_seconds = number_in_text(data.get('battery_runtime'))
         if runtime_seconds is None:
-            runtime_minutes = EmailNotifier._to_float(data.get('runtime_estimate'))
+            runtime_minutes = number_in_text(data.get('runtime_estimate'))
             if runtime_minutes is not None:
                 runtime_seconds = runtime_minutes * 60.0
 
@@ -1350,14 +1123,14 @@ class EmailNotifier:
             target_name=str(data.get('target_name') or data.get('ups_model') or 'UPS'),
             target_label=str(data.get('ups_host') or data.get('ups_name') or 'notification'),
             metrics={
-                'battery_charge': EmailNotifier._to_float(data.get('battery_charge')),
+                'battery_charge': number_in_text(data.get('battery_charge')),
                 'battery_runtime': runtime_seconds,
-                'ups_load': EmailNotifier._to_float(data.get('ups_load')),
-                'ups_realpower': EmailNotifier._to_float(data.get('ups_realpower')),
-                'input_voltage': EmailNotifier._to_float(data.get('input_voltage')),
-                'output_voltage': EmailNotifier._to_float(data.get('output_voltage')),
-                'battery_voltage': EmailNotifier._to_float(data.get('battery_voltage')),
-                'battery_temperature': EmailNotifier._to_float(
+                'ups_load': number_in_text(data.get('ups_load')),
+                'ups_realpower': number_in_text(data.get('ups_realpower')),
+                'input_voltage': number_in_text(data.get('input_voltage')),
+                'output_voltage': number_in_text(data.get('output_voltage')),
+                'battery_voltage': number_in_text(data.get('battery_voltage')),
+                'battery_temperature': number_in_text(
                     data.get('battery_temperature') or data.get('ups_temperature')
                 ),
                 'ups_status': str(data.get('ups_status') or ''),
@@ -1382,9 +1155,6 @@ class EmailNotifier:
             logger.debug(f"🔍 Scheduler using timezone: {current_tz.zone}")
             logger.info(f"Sending notification for event type: {event_type}")
             
-            # Check SECRET_KEY status
-            from core.mail.mail import SECRET_KEY
-            logger.debug(f"SECRET_KEY status in send_notification: {'[SET]' if SECRET_KEY else '[MISSING]'}")
             
             # Check that event_data is a dictionary
             if isinstance(event_data, dict):
@@ -2038,15 +1808,9 @@ def get_battery_age(target_id=None):
         ups_data, _resolved_target_id, _resolved_target = _build_target_scoped_ups_data(raw_target_id=target_id)
         if ups_data and ups_data.battery_mfr_date:  # Use battery_mfr_date instead of battery_date
             try:
-                # Get timezone from Flask app context
-                current_tz = get_timezone()
-                if not current_tz:
-                    logger.error("Cannot access CACHE_TIMEZONE to calculate battery age")
-                    return "N/A"
-                    
-                install_date = datetime.strptime(ups_data.battery_mfr_date, '%Y/%m/%d')
-                age = datetime.now(current_tz) - install_date
-                return f"{age.days // 365} years and {(age.days % 365) // 30} months"
+                manufactured = datetime.strptime(ups_data.battery_mfr_date.strip(), '%Y/%m/%d').date()
+                days = (datetime.now(get_timezone()).date() - manufactured).days
+                return f"{days // 365} years and {(days % 365) // 30} months"
             except ValueError as e:
                 logger.error(f"Error parsing battery date: {str(e)}")
                 return "N/A"
@@ -2066,7 +1830,7 @@ def calculate_battery_efficiency(target_id=None):
             # A new UPS should have about 30-45 minutes of runtime at 100% charge
             nominal_runtime = 2700  # 45 minutes in seconds
             
-            if charge > 0:
+            if charge > 0 and runtime > 0:
                 # Normalize the runtime to 100% charge
                 normalized_runtime = (runtime / charge) * 100
                 efficiency = (normalized_runtime / nominal_runtime) * 100
@@ -2074,50 +1838,6 @@ def calculate_battery_efficiency(target_id=None):
     except Exception as e:
         logger.error(f"Error calculating battery efficiency: {str(e)}")
     return "N/A"
-
-def estimate_runtime_from_charge(charge_percent):
-    """
-    Estimate runtime based on battery charge percentage
-    This is a fallback method when direct runtime data is not available
-    
-    Args:
-        charge_percent: Battery charge percentage
-        
-    Returns:
-        str: Estimated runtime in a readable format
-    """
-    try:
-        if charge_percent is None or charge_percent == "":
-            return "N/A"
-            
-        # Convert to float and validate
-        try:
-            charge = float(charge_percent)
-            if isinstance(charge_percent, str) and charge_percent.endswith('%'):
-                charge = float(charge_percent[:-1])  # Remove % if present
-        except (ValueError, TypeError):
-            logger.warning(f"Invalid charge value: {charge_percent}")
-            return "N/A"
-            
-        # Ensure charge is within valid range
-        if charge <= 0 or charge > 100:
-            logger.warning(f"Charge out of range: {charge}")
-            return "N/A"
-            
-        # Simple linear model: 1% charge = 1 minute runtime (very rough approximation)
-        # For a more sophisticated model, we could use UPS specs or historical data
-        minutes = int(charge)
-        
-        # Format based on duration
-        if minutes < 60:
-            return f"{minutes} min"
-            
-        hours = minutes // 60
-        mins = minutes % 60
-        return f"{hours}h {mins}m"
-    except Exception as e:
-        logger.error(f"Error estimating runtime from charge: {str(e)}")
-        return "N/A"
 
 def validate_emails(emails):
     """

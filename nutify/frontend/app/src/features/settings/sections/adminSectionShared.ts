@@ -19,10 +19,8 @@ export const OPTIONS_TAB_LABELS: Array<{ key: keyof UserOptionsTabs; label: stri
   { key: 'options', label: 'Options', icon: 'fa-cogs' },
   { key: 'database', label: 'Database', icon: 'fa-database' },
   { key: 'log', label: 'Log', icon: 'fa-box' },
-  { key: 'advanced', label: 'Advanced', icon: 'fa-cogs' },
   { key: 'renamer', label: 'Remapper', icon: 'fa-exchange-alt' },
   { key: 'operations', label: 'Operations', icon: 'fa-calculator' },
-  { key: 'admin', label: 'Admin', icon: 'fa-user-shield' },
 ]
 
 export const PAGE_PERMISSION_LABELS: Array<{
@@ -51,10 +49,8 @@ export function createDefaultOptionsTabs(): UserOptionsTabs {
     options: false,
     database: false,
     log: false,
-    advanced: false,
     renamer: false,
     operations: false,
-    admin: false,
   }
 }
 

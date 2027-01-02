@@ -6,7 +6,7 @@
 
 import type { MailConfigRow, ProviderMap, ReportScheduleRow, ReportSettingsState, ScheduleFormState, StatusAlert } from './types'
 import { PERIOD_TYPE_OPTIONS, REPORT_TYPE_OPTIONS, SCHEDULE_DAY_OPTIONS } from './constants'
-import { emailOptionLabel, formatScheduleDays, formatSchedulePeriod, parseScheduleTimeToLocal } from './utils'
+import { emailOptionLabel, formatScheduleDays, formatSchedulePeriod } from './utils'
 
 type MailReportSchedulerPanelProps = {
   configs: MailConfigRow[]
@@ -210,7 +210,7 @@ export function MailReportSchedulerPanel(props: MailReportSchedulerPanelProps) {
                 <div className="schedule-item" data-schedule-id={schedule.id} key={schedule.id}>
                   <div className="schedule-info">
                     <div className="schedule-time">
-                      <i className="fas fa-clock" /> {parseScheduleTimeToLocal(schedule.time)}
+                      <i className="fas fa-clock" /> {schedule.time}
                     </div>
                     <div className="schedule-days">
                       <i className="fas fa-calendar" /> {formatScheduleDays(schedule.days)}

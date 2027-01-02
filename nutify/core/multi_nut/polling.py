@@ -1,18 +1,18 @@
 """Polling helpers for Multi-NUT targets."""
 
 from __future__ import annotations
-from dataclasses import dataclass, field
 from datetime import datetime
-from threading import Lock
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 from core.db.ups import db
 from core.db.ups.cache import websocket
 from core.logger import system_logger as logger
 from flask import current_app
-from .connection import normalize_metrics, run_upsc_command
+from . import event_queue
+from .connection import normalize_metrics
 from .live_variables import mark_unreachable, remember_variables
+from .minute_buffer import MinuteBuffer
 from .notifications import dispatch_target_event_notifications
-from .power_samples import drop_power_spikes
+from .poll_writes import PollWrites
 from .power_events import collect_poll_failure_events, collect_poll_success_events, collect_power_transition_events
 from .status_events import collect_status_events
 from .storage import (
@@ -20,146 +20,20 @@ from .storage import (
     enabled_targets_count,
     get_enabled_targets,
     get_monitoring_profile,
+    get_target_with_policy,
     has_multiple_enabled_targets,
+    infer_error_status,
     mark_poll_error,
     record_target_error_snapshot,
     record_target_snapshot,
     should_poll_target,
     utc_now,
 )
+from .target_reader import TargetReader
 
-@dataclass
-class _TargetBufferState:
-    """In-memory per-target buffer used for minute-level DB aggregation."""
-    minute_bucket: Optional[datetime] = None
-    samples: List[Dict[str, object]] = field(default_factory=list)
-    latest_raw_payload: Dict[str, object] = field(default_factory=dict)
-
-
-class _MultiTargetMinuteBuffer:
-    """Collect per-poll samples and expose one aggregated snapshot per minute."""
-
-    def __init__(self):
-        self._lock = Lock()
-        self._states: Dict[int, _TargetBufferState] = {}
-
-    @staticmethod
-    def _minute_floor(timestamp_utc: datetime) -> datetime:
-        return timestamp_utc.replace(second=0, microsecond=0)
-
-    @staticmethod
-    def _to_float(value: object) -> Optional[float]:
-        if isinstance(value, bool):
-            return None
-        try:
-            return float(value)
-        except (TypeError, ValueError):
-            return None
-
-    def _state(self, target_id: int) -> _TargetBufferState:
-        if target_id not in self._states:
-            self._states[target_id] = _TargetBufferState()
-        return self._states[target_id]
-
-    def add_sample(
-        self,
-        target_id: int,
-        timestamp_utc: datetime,
-        metrics: Dict[str, object],
-        raw_payload: Optional[Dict[str, object]] = None,
-    ) -> None:
-        with self._lock:
-            state = self._state(target_id)
-            if state.minute_bucket is None:
-                state.minute_bucket = self._minute_floor(timestamp_utc)
-
-            state.samples.append(dict(metrics or {}))
-            state.latest_raw_payload = dict(raw_payload or {})
-
-    def pop_completed_minute(
-        self,
-        target_id: int,
-        now_utc: datetime,
-    ) -> Optional[Tuple[datetime, Dict[str, object], Dict[str, object]]]:
-        """
-        Return one aggregated snapshot when minute bucket changes.
-
-        A snapshot is returned only when at least one sample exists for the
-        previous minute bucket.
-        """
-        with self._lock:
-            state = self._state(target_id)
-            current_bucket = self._minute_floor(now_utc)
-
-            if state.minute_bucket is None:
-                state.minute_bucket = current_bucket
-                return None
-
-            if current_bucket <= state.minute_bucket:
-                return None
-
-            completed_bucket = state.minute_bucket
-            samples = list(state.samples)
-            latest_raw_payload = dict(state.latest_raw_payload or {})
-
-            state.minute_bucket = current_bucket
-            state.samples = []
-            state.latest_raw_payload = {}
-
-        aggregated = self._aggregate_samples(samples)
-        if not aggregated:
-            return None
-        return completed_bucket, aggregated, latest_raw_payload
-
-    def _aggregate_samples(self, samples: List[Dict[str, object]]) -> Dict[str, object]:
-        if not samples:
-            return {}
-
-        samples = drop_power_spikes(samples)
-        sums: Dict[str, float] = {}
-        counts: Dict[str, int] = {}
-        latest_text_values: Dict[str, object] = {}
-        latest_sample = samples[-1]
-
-        for sample in samples:
-            for key, value in (sample or {}).items():
-                if key in {'target_id', 'target_name'}:
-                    continue
-
-                numeric_value = self._to_float(value)
-                if numeric_value is not None:
-                    sums[key] = sums.get(key, 0.0) + numeric_value
-                    counts[key] = counts.get(key, 0) + 1
-                    continue
-
-                if value is None:
-                    continue
-                latest_text_values[key] = value
-
-        aggregated: Dict[str, object] = {
-            key: round(sums[key] / counts[key], 4)
-            for key in sums.keys()
-            if counts.get(key)
-        }
-        aggregated.update(latest_text_values)
-
-        for passthrough_key in (
-            'ups_status',
-            'device_model',
-            'device_serial',
-            'device_mfr',
-            'input_sensitivity',
-            'battery_type',
-            'battery_date',
-            'battery_mfr_date',
-        ):
-            if passthrough_key in latest_sample and latest_sample.get(passthrough_key) is not None:
-                aggregated[passthrough_key] = latest_sample.get(passthrough_key)
-
-        return aggregated
-
-
-_minute_buffer = _MultiTargetMinuteBuffer()
+_minute_buffer = MinuteBuffer()
+_reader = TargetReader()
+_writes = PollWrites()
 
 
 def _flush_completed_minute_if_due(target, policy, now_utc: datetime):
@@ -213,13 +87,15 @@ def _offline_metrics(status: str) -> Dict[str, object]:
     return {'ups_status': status, 'battery_charge': None, 'battery_runtime': None, 'ups_load': None, 'ups_realpower': None, 'input_voltage': None}
 
 
-def _emit_lifecycle_event(*, target, policy, event_type: str, metrics: Optional[Dict[str, object]] = None, reason: Optional[object] = None) -> None:
-    """Emit target COMMBAD/COMMOK through the canonical UPS event pipeline."""
+def _emit_lifecycle_event(*, target, event_type: str, metrics: Optional[Dict[str, object]] = None, reason: Optional[object] = None) -> None:
+    """Queue a target event for the canonical UPS event pipeline."""
+    target_id = int(target.id)
+    event = str(event_type).upper()
     payload_metrics = dict(metrics or {})
     payload = {
         'ups': target.ups_name,
-        'event': str(event_type).upper(),
-        'target_id': int(target.id),
+        'event': event,
+        'target_id': target_id,
         'source_ip': target.host,
         'target_name': target.name,
     }
@@ -227,29 +103,26 @@ def _emit_lifecycle_event(*, target, policy, event_type: str, metrics: Optional[
         payload['message'] = str(reason)
     payload.update(payload_metrics)
 
-    try:
+    def deliver():
         from core.upsmon import handle_nut_event
 
         if handle_nut_event(current_app, payload):
             return
-        logger.warning("Multi-NUT lifecycle event handler returned False; using notification fallback target_id=%s event=%s", target.id, payload['event'])
-    except Exception as exc:
-        logger.warning("Multi-NUT lifecycle event dispatch failed; using notification fallback target_id=%s event=%s error=%s", target.id, payload['event'], exc)
+        logger.warning("Event handler failed; sending only the notifications target_id=%s event=%s", target_id, event)
+        db.session.rollback()
+        current_target, current_policy = get_target_with_policy(target_id)
+        if current_target is None:
+            return
+        result = dispatch_target_event_notifications(
+            target=current_target,
+            policy=current_policy,
+            event_type=event,
+            metrics=payload_metrics,
+            reason=str(reason or ''),
+        )
+        logger.info("Notifications for target_id=%s event=%s success=%s", target_id, event, result.get('success'))
 
-    dispatch_result = dispatch_target_event_notifications(
-        target=target,
-        policy=policy,
-        event_type=payload['event'],
-        metrics=payload_metrics,
-        reason=reason,
-    )
-    logger.info(
-        "Multi-NUT fallback notifications for target=%s event=%s scope=%s success=%s",
-        target.id,
-        payload['event'],
-        dispatch_result.get('scope'),
-        dispatch_result.get('success'),
-    )
+    event_queue.submit(current_app._get_current_object(), target_id, deliver)
 
 
 def _persist_error_state(
@@ -261,7 +134,10 @@ def _persist_error_state(
     target_context: str,
 ) -> str:
     """Persist diagnostics immediately and an offline snapshot after debounce."""
-    offline_status = 'NOCOMM' if confirmed_outage else 'ERROR'
+    offline_status = infer_error_status(error_message) if confirmed_outage else 'ERROR'
+    result = (confirmed_outage, error_message)
+    if not _writes.is_due(target.id, result, timestamp_utc):
+        return offline_status
     if confirmed_outage:
         try:
             offline_status = record_target_error_snapshot(
@@ -282,6 +158,7 @@ def _persist_error_state(
     target.last_test_status = False
     target.last_test_error = str(error_message)[:1000]
     db.session.commit()
+    _writes.mark_stored(target.id, result, timestamp_utc)
     return offline_status
 
 
@@ -309,40 +186,42 @@ def get_multi_polling_sleep_seconds(default_interval: int = 1) -> int:
 
 
 def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
-    """Poll all enabled Multi-NUT targets once."""
+    """Ask every target that is due and process the answers that arrived."""
     now_utc = utc_now()
     polled = 0
     skipped = 0
     failed = 0
     events: List[Dict[str, object]] = []
 
-    for target, policy in get_enabled_targets():
-        target_context = (
-            f"id={target.id} name={target.name} "
-            f"target={target.ups_name}@{target.host}:{target.port}"
-        )
-        if not should_poll_target(policy, now_utc):
+    targets = {target.id: (target, policy) for target, policy in get_enabled_targets()}
+    for target, policy in targets.values():
+        if _reader.is_pending(target.id) or not should_poll_target(
+            policy, now_utc, _writes.last_polled_at(target.id)):
             skipped += 1
-            logger.debug(f"Multi-NUT poll skipped for {target_context}")
             continue
-
         try:
             _flush_completed_minute_if_due(target=target, policy=policy, now_utc=now_utc)
         except Exception as flush_exc:
             db.session.rollback()
-            logger.error(f"Multi-NUT minute flush failed for {target_context}: {flush_exc}")
-
-        logger.debug(f"Multi-NUT polling target {target_context}")
+            logger.error(f"Multi-NUT minute flush failed for target_id={target.id}: {flush_exc}")
+        _writes.mark_polled(target.id, now_utc)
         policy_interval = coerce_int(getattr(policy, 'polling_interval', 5), 5, 1, 60)
-        request_timeout = max(2, min(int(timeout), policy_interval + 1))
+        _reader.request(
+            current_app._get_current_object(),
+            target,
+            timeout=max(2, min(int(timeout), policy_interval + 1)),
+            requested_at=now_utc,
+        )
 
-        success, raw_payload, error = run_upsc_command(
-            ups_name=target.ups_name,
-            host=target.host,
-            port=target.port,
-            command_path=target.command_path,
-            timeout=request_timeout,
-            target_id=target.id,
+    for target_id, reading in _reader.collect():
+        if target_id not in targets:
+            continue
+        target, policy = targets[target_id]
+        success, raw_payload, error = reading.success, reading.payload, reading.error
+        now_utc = reading.requested_at
+        target_context = (
+            f"id={target.id} name={target.name} "
+            f"target={target.ups_name}@{target.host}:{target.port}"
         )
 
         if not success:
@@ -371,7 +250,6 @@ def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
             for outage_event in outage_events:
                 _emit_lifecycle_event(
                     target=target,
-                    policy=policy,
                     event_type=outage_event,
                     metrics={},
                     reason=error,
@@ -398,11 +276,12 @@ def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
                 metrics=metrics,
                 raw_payload=raw_payload,
             )
-            _mark_poll_success(policy, now_utc)
-
-            target.last_test_status = True
-            target.last_test_error = None
-            db.session.commit()
+            if _writes.is_due(target.id, 'success', now_utc):
+                _mark_poll_success(policy, now_utc)
+                target.last_test_status = True
+                target.last_test_error = None
+                db.session.commit()
+                _writes.mark_stored(target.id, 'success', now_utc)
 
             _emit_target_update(
                 target_id=target.id,
@@ -416,7 +295,6 @@ def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
             for recovery_event in collect_poll_success_events(target.id):
                 _emit_lifecycle_event(
                     target=target,
-                    policy=policy,
                     event_type=recovery_event,
                     metrics=metrics,
                 )
@@ -424,7 +302,6 @@ def poll_multi_targets_once(timeout: int = 10) -> Dict[str, object]:
             for power_event in state_events:
                 _emit_lifecycle_event(
                     target=target,
-                    policy=policy,
                     event_type=power_event,
                     metrics=metrics,
                 )

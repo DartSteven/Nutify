@@ -44,10 +44,8 @@ export type UserOptionsTabs = {
   options: boolean
   database: boolean
   log: boolean
-  advanced: boolean
   renamer: boolean
   operations: boolean
-  admin: boolean
 }
 
 export type UserPagePermissions = {
@@ -71,10 +69,8 @@ const DEFAULT_OPTIONS_TABS: UserOptionsTabs = {
   options: false,
   database: false,
   log: false,
-  advanced: false,
   renamer: false,
   operations: false,
-  admin: false,
 }
 
 const DEFAULT_PAGE_PERMISSIONS: UserPagePermissions = {
@@ -103,10 +99,8 @@ function normalizeOptionsTabs(value: unknown): UserOptionsTabs {
     options: Boolean(row.options),
     database: Boolean(row.database),
     log: Boolean(row.log),
-    advanced: Boolean(row.advanced),
     renamer: Boolean(row.renamer),
     operations: Boolean(row.operations),
-    admin: Boolean(row.admin),
   }
 }
 

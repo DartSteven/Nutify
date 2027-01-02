@@ -35,7 +35,6 @@ import {
   buildTrendChartOptions,
 } from './energyCharts'
 import {
-  asRecord,
   buildDataQuery,
   buildInitialDetailWindow,
   buildNextDetailWindow,
@@ -56,6 +55,7 @@ import {
 import { parseHasHourData } from './energyPageGuards'
 import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
 import { formatCo2, formatMoney } from '../../lib/utils/amounts'
+import { asRecord } from '../../lib/utils/records'
 
 type DetailState = {
   open: boolean

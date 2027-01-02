@@ -5,7 +5,8 @@
  */
 
 import { fetchRawJson } from '../../lib/api/raw'
-import { asRecord, type ActiveSchedule, type MainPanelData, type NotificationRow } from './mainPageSupport'
+import { type ActiveSchedule, type MainPanelData, type NotificationRow } from './mainPageSupport'
+import { asRecord } from '../../lib/utils/records'
 
 function parseMainPanelData(payload: {
   eventsPayload: unknown
@@ -14,7 +15,7 @@ function parseMainPanelData(payload: {
   telegramPayload: unknown
   webhookPayload: unknown
   schedulePayload: unknown
-}): MainPanelData {
+}): Omit<MainPanelData, 'unavailable'> {
   const eventsBody = asRecord(payload.eventsPayload)
   const eventRows = Array.isArray(eventsBody.rows) ? eventsBody.rows : []
   const events = eventRows.slice(0, 5).map((row) => {
@@ -120,21 +121,32 @@ function parseMainPanelData(payload: {
 }
 
 export async function loadMainPanelData(targetId: number | null): Promise<MainPanelData> {
-  const [eventsPayload, emailPayload, ntfyPayload, telegramPayload, webhookPayload, schedulePayload] = await Promise.all([
-    fetchRawJson('/api/table/events?rows=5', targetId),
-    fetchRawJson('/api/settings/nutify', targetId),
-    fetchRawJson('/api/ntfy/settings', targetId).catch(() => ({ success: true, settings: {} })),
-    fetchRawJson('/api/telegram/settings', targetId).catch(() => ({ success: true, settings: {} })),
-    fetchRawJson('/api/webhook/settings', targetId).catch(() => ({ success: true, settings: {} })),
-    fetchRawJson('/api/settings/report/schedules', targetId),
-  ])
+  // Each list stands alone: one that fails, or that this user may not see, leaves the others in place.
+  const paths = [
+    '/api/table/events?rows=5',
+    '/api/settings/nutify',
+    '/api/ntfy/settings',
+    '/api/telegram/settings',
+    '/api/webhook/settings',
+    '/api/settings/report/schedules',
+  ]
+  const results = await Promise.allSettled(paths.map((path) => fetchRawJson(path, targetId)))
+  const payloads = results.map((result) => (result.status === 'fulfilled' ? result.value : {}))
+  const failed = results.map((result) => result.status === 'rejected')
 
-  return parseMainPanelData({
-    eventsPayload,
-    emailPayload,
-    ntfyPayload,
-    telegramPayload,
-    webhookPayload,
-    schedulePayload,
-  })
+  return {
+    ...parseMainPanelData({
+      eventsPayload: payloads[0],
+      emailPayload: payloads[1],
+      ntfyPayload: payloads[2],
+      telegramPayload: payloads[3],
+      webhookPayload: payloads[4],
+      schedulePayload: payloads[5],
+    }),
+    unavailable: {
+      events: failed[0],
+      alerts: failed.slice(1, 5).some(Boolean),
+      schedules: failed[5],
+    },
+  }
 }

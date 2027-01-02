@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
+from core.numbers_util import to_float
 
 
 NOTIFICATION_METRIC_KEYS = (
@@ -31,18 +32,11 @@ _NUMERIC_KEYS = {
 }
 
 
-def _safe_float(value: Any):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _coerce_metric(key: str, value: Any):
     if value in (None, ''):
         return None
     if key in _NUMERIC_KEYS:
-        return _safe_float(value)
+        return to_float(value)
     normalized = str(value).strip()
     return normalized or None
 

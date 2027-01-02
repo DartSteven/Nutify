@@ -12,8 +12,14 @@ from sqlalchemy import create_engine, text
 from core.db.nut_parser import get_nut_mode, get_ups_connection_params
 from core.db.ups import db
 from core.logger import system_logger as logger
-from core.settings.feature_store import stage_target_deletion
 from core.settings import DB_URI, INSTANCE_PATH, UPSC_BIN, get_workspace_monitoring_profile as get_workspace_profile_setting
+
+from .target_deletion import (
+    drop_queued_notifications,
+    next_target_id,
+    remember_highest_id,
+    stage_row_deletion,
+)
 
 PROFILE_SINGLE = 'single'
 PROFILE_MULTI = 'multi'
@@ -511,12 +517,13 @@ def create_target(payload: Dict[str, object]) -> Dict[str, object]:
     location_values = extract_location_payload(payload)
 
     target = Target(
+        id=next_target_id(db.session.query(db.func.max(Target.id)).scalar()),
         name=preferred_name,
         ups_name=ups_name,
         host=host,
         port=port,
         nut_mode=normalize_mode(payload.get('nut_mode')),
-        command_path=str(payload.get('command_path') or UPSC_BIN).strip() or UPSC_BIN,
+        command_path=UPSC_BIN,
         source='wizard',
         enabled=bool(payload.get('enabled', True)),
         is_primary=bool(payload.get('is_primary', False)),
@@ -571,7 +578,7 @@ def update_target(target_id: int, payload: Dict[str, object]) -> Dict[str, objec
                 raise ValueError('Target name already exists')
             target.name = requested_name
 
-    for field in ['ups_name', 'host', 'command_path']:
+    for field in ['ups_name', 'host']:
         if field in payload and payload.get(field):
             setattr(target, field, str(payload.get(field)).strip())
 
@@ -676,16 +683,12 @@ def delete_target(target_id: int) -> Dict[str, object]:
 
     deleted_target_id = target.id
 
-    Target, Policy, Data = models()
-    Rollup = getattr(db.ModelClasses, 'UPSMonitorRollup', None)
-    stage_target_deletion(target.id)
-    if Rollup is not None:
-        Rollup.query.filter_by(target_id=target.id).delete(synchronize_session=False)
-    Policy.query.filter_by(target_id=target.id).delete(synchronize_session=False)
-    Data.query.filter_by(target_id=target.id).delete(synchronize_session=False)
-    Target.query.filter_by(id=target.id).delete(synchronize_session=False)
+    remember_highest_id(deleted_target_id)
+    stage_row_deletion(deleted_target_id)
+    db.session.delete(target)
     db.session.commit()
 
+    drop_queued_notifications(deleted_target_id)
     _forget_target_state(deleted_target_id)
     return {'success': True, 'deleted_target_id': deleted_target_id}
 

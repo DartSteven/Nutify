@@ -12,8 +12,8 @@ SCRIPT_DIR="/usr/local/bin"
 . "$SCRIPT_DIR/ssl.sh"
 . "$SCRIPT_DIR/web.sh"
 
-# Setup trap to clean up on exit
-trap 'rm -f "$PID_FILE"; startup_log "Exiting NUT services due to signal"; exit' INT TERM
+# Stop everything in order when the container is asked to stop
+trap stop_services INT TERM
 
 # Main function
 main() {

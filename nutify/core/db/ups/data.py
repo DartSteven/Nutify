@@ -10,6 +10,11 @@ from core.db.ups.utils import UPSData, ups_lock, ups_config, calculate_realpower
 from core.settings import UPSC_BIN
 
 
+def _without_readings(status, error):
+    """Describe a UPS that could not be read; unknown values are left out."""
+    return UPSData({'ups_status': status, 'error': error})
+
+
 def get_ups_data():
     """
     Get the current UPS data
@@ -31,14 +36,7 @@ def get_ups_data():
             error_msg = f"UPS connection unavailable ({recovery_status})"
             
             # Return a valid UPSData object with error status
-            data = UPSData({
-                'ups_status': 'NOCOMM',  # Use NOCOMM as standard for no communication
-                'battery_charge': 0.0,
-                'battery_runtime': 0,
-                'input_voltage': 0.0,
-                'output_voltage': 0.0,
-                'error': error_msg
-            })
+            data = _without_readings('NOCOMM', error_msg)
             logger.warning(f"⚠️ {error_msg}")
             return data
         
@@ -54,14 +52,7 @@ def get_ups_data():
             if not ups_config.name or not ups_config.host:
                 msg = f"Missing UPS parameters: name={ups_config.name}, host={ups_config.host}"
                 logger.error(msg)
-                data = UPSData({
-                    'ups_status': 'ERROR',
-                    'battery_charge': 0.0,
-                    'battery_runtime': 0,
-                    'input_voltage': 0.0,
-                    'output_voltage': 0.0,
-                    'error': msg
-                })
+                data = _without_readings('ERROR', msg)
                 return data
             
             # Construct the UPS target identifier
@@ -81,14 +72,7 @@ def get_ups_data():
                 if result.returncode != 0:
                     error_msg = f"UPS command failed: {result.stderr.strip()}"
                     logger.error(error_msg)
-                    data = UPSData({
-                        'ups_status': 'ERROR',
-                        'battery_charge': 0.0,
-                        'battery_runtime': 0,
-                        'input_voltage': 0.0,
-                        'output_voltage': 0.0,
-                        'error': error_msg
-                    })
+                    data = _without_readings('ERROR', error_msg)
                     return data
                 
                 # Process the command output
@@ -100,14 +84,7 @@ def get_ups_data():
                 
                 if not raw_data:
                     logger.warning("No data returned from UPS command")
-                    data = UPSData({
-                        'ups_status': 'NO_DATA',
-                        'battery_charge': 0.0,
-                        'battery_runtime': 0,
-                        'input_voltage': 0.0,
-                        'output_voltage': 0.0,
-                        'error': 'No data returned from UPS'
-                    })
+                    data = _without_readings('NO_DATA', 'No data returned from UPS')
                     return data
                 
                 # Calculate real power if needed
@@ -130,38 +107,17 @@ def get_ups_data():
             except subprocess.TimeoutExpired:
                 error_msg = "UPS command timed out after 10 seconds"
                 logger.error(error_msg)
-                data = UPSData({
-                    'ups_status': 'TIMEOUT',
-                    'battery_charge': 0.0,
-                    'battery_runtime': 0,
-                    'input_voltage': 0.0,
-                    'output_voltage': 0.0,
-                    'error': error_msg
-                })
+                data = _without_readings('TIMEOUT', error_msg)
                 return data
                 
             except Exception as e:
                 error_msg = f"Error executing UPS command: {str(e)}"
                 logger.error(error_msg)
-                data = UPSData({
-                    'ups_status': 'ERROR',
-                    'battery_charge': 0.0,
-                    'battery_runtime': 0,
-                    'input_voltage': 0.0,
-                    'output_voltage': 0.0,
-                    'error': error_msg
-                })
+                data = _without_readings('ERROR', error_msg)
                 return data
     
     except Exception as e:
         error_msg = f"Error getting UPS data: {str(e)}"
         logger.error(error_msg)
-        data = UPSData({
-            'ups_status': 'ERROR',
-            'battery_charge': 0.0,
-            'battery_runtime': 0,
-            'input_voltage': 0.0,
-            'output_voltage': 0.0,
-            'error': error_msg
-        })
+        data = _without_readings('ERROR', error_msg)
         return data

@@ -33,7 +33,6 @@ dnspython==2.9.2
 cryptography==51.0.1
 
 # Task scheduling
-schedule==1.2.2
 
 # Email validation
 email-validator==2.4.0

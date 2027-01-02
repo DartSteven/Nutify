@@ -131,7 +131,7 @@ def register_api_routes(app):
             
         except Exception as e:
             logger.error(f"Error checking for hour data: {str(e)}")
-            return jsonify({'has_data': False, 'error': str(e)})
+            return jsonify({'has_data': False, 'error': str(e)}), 500
 
     @app.route('/api/energy/cost-trend')
     def get_cost_trend_data():
@@ -201,7 +201,7 @@ def register_api_routes(app):
                     return jsonify({
                         'success': False,
                         'error': f"Invalid date format: {str(e)}"
-                    })
+                    }), 400
                     
             elif period_type == 'realtime':
                 # Improved timezone handling for realtime data
@@ -260,7 +260,7 @@ def register_api_routes(app):
                     return jsonify({
                         'success': False,
                         'error': f"Invalid time format: {str(e)}"
-                    })
+                    }), 400
                 
                 # Create timezone-aware datetime objects in local timezone
                 start_time_local = tz.localize(datetime.combine(today_local, from_time_obj))
@@ -344,7 +344,7 @@ def register_api_routes(app):
                     return jsonify({
                         'success': False,
                         'error': f"Invalid date format: {str(e)}"
-                    })
+                    }), 400
                 
                 # Query data for the UTC date range
                 data = UPSDynamicData.query\
@@ -395,7 +395,7 @@ def register_api_routes(app):
             return jsonify({
                 'success': False,
                 'error': str(e)
-            })
+            }), 500
 
     @app.route('/api/energy/available-years')
     def get_available_years():
@@ -482,7 +482,7 @@ def register_api_routes(app):
                 return jsonify({
                     'success': False,
                     'error': f"Invalid time format: {str(e)}"
-                })
+                }), 400
             
             UPSDynamicData = get_ups_model()
             
@@ -591,6 +591,6 @@ def register_api_routes(app):
             return jsonify({
                 'success': False,
                 'error': str(e)
-            })
+            }), 500
 
     return app 

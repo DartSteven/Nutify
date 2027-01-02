@@ -110,8 +110,4 @@ def register_models_for_global_access(models, db_instance):
     from core.db.ups import register_models_from_modelclasses
     register_models_from_modelclasses(models)
     
-    # Register models for scheduler
-    from core.db.ups import register_models_for_scheduler
-    register_models_for_scheduler()
-    
     logger.info("✅ Models registered for global access")

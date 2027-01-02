@@ -95,7 +95,7 @@ export type MultiNutTargetPayload = {
   separate_db_path: string | null
   polling_interval: number
   retention_days: number
-  notify_scope: 'global' | 'mail' | 'ntfy' | 'webhook' | 'none'
+  notify_scope: 'global' | 'mail' | 'ntfy' | 'telegram' | 'webhook' | 'webpush' | 'none'
   enabled: boolean
   is_primary: boolean
   location_enabled?: boolean

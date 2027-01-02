@@ -78,27 +78,6 @@ class TelegramNotifier:
         self.disable_web_preview = bool(self.config.get('disable_web_preview', False))
         self.render_mode = normalize_render_mode(self.config.get('render_mode'))
         self.server_name = str(self.config.get('server_name') or '').strip()
-        self._hydrate_masked_secrets()
-
-    def _hydrate_masked_secrets(self):
-        """Resolve masked credentials from DB config if needed."""
-        if self.bot_token != '********' and self.chat_id != '********':
-            return
-        config_id = self.config.get('id')
-        if not config_id:
-            return
-        try:
-            from core.extranotifs.telegram.db import get_config_by_id
-
-            raw_config = get_config_by_id(config_id, target_id=self.config.get('target_id'), include_secrets=True)
-            if not raw_config:
-                return
-            if self.bot_token == '********':
-                self.bot_token = str(raw_config.get('bot_token') or '').strip()
-            if self.chat_id == '********':
-                self.chat_id = str(raw_config.get('chat_id') or '').strip()
-        except Exception as exc:
-            logger.debug("Unable to hydrate masked Telegram secrets for config %s: %s", config_id, exc)
 
     def _redact(self, error) -> str:
         """Return error text without the bot token, which is part of the request URL."""
@@ -190,24 +169,21 @@ class TelegramNotifier:
         if not image_bytes:
             return {"success": False, "message": "Missing image payload"}
 
-        effective_parse_mode = _normalize_parse_mode(self.parse_mode)
         payload = {
             "chat_id": self.chat_id,
             "disable_notification": False,
         }
         if caption:
-            payload["caption"] = str(caption or "")[:1000]
-        if effective_parse_mode in {"HTML", "MARKDOWN", "MARKDOWNV2"} and caption:
-            payload["parse_mode"] = effective_parse_mode
+            # Captions are plain text: names may contain characters that a markup mode rejects.
+            payload["caption"] = str(caption)[:1000]
         files = {
             "photo": ("nutify-notification.png", image_bytes, "image/png"),
         }
 
         _trace(
-            "Telegram sendPhoto trace event=%s render_mode=%s parse_mode=%s bytes=%s",
+            "Telegram sendPhoto trace event=%s render_mode=%s bytes=%s",
             event_type or "TEST",
             self.render_mode,
-            effective_parse_mode,
             len(image_bytes),
         )
 
@@ -308,7 +284,10 @@ def send_event(notifier, target, title, message, event, mode=None, image=None, c
 
     def send():
         if image:
-            return notifier.send_photo_notification(image, caption, event)
+            result = notifier.send_photo_notification(image, caption, event)
+            if result.get('success') or result.get('retryable'):
+                return result
+            logger.warning("Telegram refused the image, sending the text instead: %s", result.get('message'))
         return notifier.send_notification(title, message, event, parse_mode_override=mode,
                                           prepend_title=prepend)
 
@@ -319,9 +298,9 @@ def send_event(notifier, target, title, message, event, mode=None, image=None, c
 
 
 def replay_event(row, payload, stamp):
-    from .db import get_config_for_event
+    from .db import store
 
-    config = get_config_for_event(row['event'], target_id=row['target'], include_secrets=True, strict=True)
+    config = store.get_event_config(row['event'], target_id=row['target'], strict=True)
     notifier = TelegramNotifier(config) if config else None
     if not notifier or _route(notifier) != row['destination']:
         return {'skipped': True, 'message': 'Telegram route changed'}
@@ -336,10 +315,10 @@ def replay_event(row, payload, stamp):
 def send_event_notification(event_type, message, target_id=None, notification_card=None):
     """Send one Telegram event notification for the active target scope."""
     try:
-        from core.extranotifs.telegram.db import get_config_for_event
+        from core.extranotifs.telegram.db import store
 
         normalized_event = normalize_event_code(event_type)
-        config = get_config_for_event(normalized_event, target_id=target_id, include_secrets=True)
+        config = store.get_event_config(normalized_event, target_id=target_id)
         if not config:
             logger.debug("No Telegram configuration enabled for event %s", normalized_event)
             return {"success": False, "skipped": True, "message": f"No configurations enabled for {normalized_event}"}

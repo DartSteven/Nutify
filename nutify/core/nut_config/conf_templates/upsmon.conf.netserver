@@ -2,7 +2,7 @@
 # Configuration for upsmon client in netserver mode
 
 # Monitor the local UPS as master
-MONITOR {{UPS_NAME}}@{{UPS_HOST}} 1 {{MONITOR_USERNAME}} {{MONITOR_PASSWORD}} master
+MONITOR {{UPS_NAME}}@{{UPS_HOST}} 1 {{MONITOR_USERNAME}} "{{MONITOR_PASSWORD}}" master
 
 # Basic configuration
 MINSUPPLIES 1

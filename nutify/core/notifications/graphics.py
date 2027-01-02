@@ -9,31 +9,25 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 from .support_links import BUYMEACOFFEE_URL, GITHUB_URL
-
-def _safe_float(value: Any):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
+from core.numbers_util import to_float
 
 def _format_percent(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     return f"{parsed:.1f}%" if parsed is not None else "N/A"
 
 
 def _format_watts(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     return f"{parsed:.1f}W" if parsed is not None else "N/A"
 
 
 def _format_voltage(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     return f"{parsed:.1f}V" if parsed is not None else "N/A"
 
 
 def _format_runtime_minutes(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     return f"{max(0, int(parsed / 60))} min" if parsed is not None else "N/A"
 
 
@@ -48,7 +42,7 @@ def _format_input_output_metrics(input_value: Any, output_value: Any) -> List[Tu
 
 def _format_battery_voltage_temp_metric(voltage_value: Any, temp_value: Any) -> Tuple[str, str]:
     voltage_text = _format_voltage(voltage_value)
-    temp = _safe_float(temp_value)
+    temp = to_float(temp_value)
     temp_text = f"{temp:.1f}C" if temp is not None else "N/A"
     if voltage_text != "N/A" and temp_text != "N/A":
         return ("Battery Voltage / Temp", f"{voltage_text} / {temp_text}")
@@ -174,7 +168,7 @@ def _extract_recent_trends(card: Dict[str, Any]) -> Dict[str, List[float]]:
         return {}
 
     try:
-        from app import db
+        from core.db.ups import db
     except Exception:
         return {}
 
@@ -216,16 +210,16 @@ def _extract_recent_trends(card: Dict[str, Any]) -> Dict[str, List[float]]:
     cumulative_wh = 0.0
     previous_ts = None
     for row in rows:
-        power = _safe_float(getattr(row, "ups_realpower", None))
+        power = to_float(getattr(row, "ups_realpower", None))
         if power is None:
-            power = _safe_float(getattr(row, "ups_power", None))
+            power = to_float(getattr(row, "ups_power", None))
         power = max(0.0, power or 0.0)
 
-        in_voltage = _safe_float(getattr(row, "input_voltage", None))
-        out_voltage = _safe_float(getattr(row, "output_voltage", None))
+        in_voltage = to_float(getattr(row, "input_voltage", None))
+        out_voltage = to_float(getattr(row, "output_voltage", None))
         voltage = out_voltage if out_voltage is not None else (in_voltage if in_voltage is not None else 0.0)
 
-        battery = _safe_float(getattr(row, "battery_charge", None))
+        battery = to_float(getattr(row, "battery_charge", None))
         battery = max(0.0, battery or 0.0)
 
         current_ts = getattr(row, "timestamp_utc", None)

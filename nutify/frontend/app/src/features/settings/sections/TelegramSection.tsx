@@ -5,9 +5,12 @@
  */
 
 import { confirmAction } from '../../../i18n/translate'
-import { testTelegramConfig } from '../../../lib/api/settings'
 import { LegacyNotificationGrid } from './shared/LegacyNotificationGrid'
-import { useTelegramSectionController } from './telegram/useTelegramSectionController'
+import {
+  TELEGRAM_MESSAGE_FORMATS,
+  messageFormatOf,
+  useTelegramSectionController,
+} from './telegram/useTelegramSectionController'
 
 type TelegramSectionProps = {
   showProviderConfig?: boolean
@@ -19,33 +22,29 @@ export function TelegramSection({
   showNotifications = true,
 }: TelegramSectionProps = {}) {
   const {
-    activeTargetId,
     status,
     optionsStatus,
     isFormVisible,
     form,
     saveVisible,
     eventTestBusy,
+    configTestBusy,
+    closeForm,
+    handleTestConfig,
     formTestBusy,
     selections,
     configs,
     configOptions,
-    telegramMessageFormatOptions,
     saveMutation,
     deleteMutation,
     setDefaultMutation,
     handleAddConfig,
     handleEditConfig,
     handleTestForm,
-    handleMessageFormatChange,
     handleConfigChange,
     handleEnabledChange,
     handleEventTest,
     setForm,
-    setSaveVisible,
-    setIsFormVisible,
-    messageFormatLabel,
-    defaults,
   } = useTelegramSectionController()
 
   const hasConfigs = configs.length > 0
@@ -106,11 +105,11 @@ export function TelegramSection({
                   type="password"
                   id="telegram_bot_token"
                   name="telegram_bot_token"
-                  placeholder="123456789:ABCDEF..."
+                  placeholder={form.id ? 'Leave blank to keep the saved one' : '123456789:ABCDEF...'}
                   value={form.botToken}
                   onChange={(event) => setForm((prev) => ({ ...prev, botToken: event.target.value }))}
                   autoComplete="new-password"
-                  required
+                  required={!form.id}
                 />
               </div>
             </div>
@@ -125,7 +124,7 @@ export function TelegramSection({
                   type="text"
                   id="telegram_chat_id"
                   name="telegram_chat_id"
-                  placeholder="-1001234567890 or user chat id"
+                  placeholder={form.id ? 'Leave blank to keep the saved one' : '-1001234567890 or user chat id'}
                   value={form.chatId}
                   onChange={(event) => setForm((prev) => ({ ...prev, chatId: event.target.value }))}
                   required
@@ -155,9 +154,9 @@ export function TelegramSection({
                   id="telegram_message_format"
                   name="telegram_message_format"
                   value={form.messageFormat}
-                  onChange={(event) => handleMessageFormatChange(event.target.value)}
+                  onChange={(event) => setForm((prev) => ({ ...prev, messageFormat: event.target.value }))}
                 >
-                  {telegramMessageFormatOptions.map((option) => (
+                  {TELEGRAM_MESSAGE_FORMATS.map((option) => (
                     <option key={`telegram-format-${option.value}`} value={option.value}>
                       {option.label}
                     </option>
@@ -202,11 +201,7 @@ export function TelegramSection({
               type="button"
               id="cancelTelegramConfigBtn"
               className="options_btn options_btn_secondary"
-              onClick={() => {
-                setIsFormVisible(false)
-                setSaveVisible(false)
-                setForm(defaults.form)
-              }}
+              onClick={closeForm}
             >
               <i className="fas fa-times" /> Cancel
             </button>
@@ -229,6 +224,7 @@ export function TelegramSection({
           </div>
           <p className="card_subtitle">Your Telegram notification services</p>
         </div>
+        {status && !isFormVisible ? <div className={`options_alert options_alert_${status.tone}`}>{status.message}</div> : null}
         <div className="email_config_summary" id="telegramConfigList">
           {configs.length === 0 ? (
             <div className="empty-state">No Telegram configurations found. Click "Add Telegram Configuration" to create one.</div>
@@ -245,12 +241,17 @@ export function TelegramSection({
                     ) : null}
                   </div>
                   <div className="email_address_info">
-                    <i className="fas fa-comment-dots" /> <span>{messageFormatLabel(config.render_mode, config.parse_mode)}</span>
+                    <i className="fas fa-comment-dots" /> <span>{messageFormatOf(config).label}</span>
                   </div>
                 </div>
                 <div className="email_config_actions">
-                  <button type="button" className="options_btn options_btn_secondary" onClick={() => testTelegramConfig(config.id, activeTargetId)}>
-                    <i className="fas fa-paper-plane" /> Test
+                  <button
+                    type="button"
+                    className="options_btn options_btn_secondary"
+                    disabled={configTestBusy !== null}
+                    onClick={() => void handleTestConfig(config.id)}
+                  >
+                    <i className={`fas ${configTestBusy === config.id ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} /> Test
                   </button>
                   <button type="button" className="options_btn options_btn_secondary" onClick={() => handleEditConfig(config.id)}>
                     <i className="fas fa-cog" /> Edit

@@ -303,7 +303,7 @@ export function toTargetPayload(form: TargetForm): MultiNutTargetPayload {
     separate_db_path: null,
     polling_interval: Number(form.polling_interval || 1),
     retention_days: retentionDays,
-    notify_scope: 'global',
+    notify_scope: form.notify_scope,
     enabled: Boolean(form.enabled),
     is_primary: Boolean(form.is_primary),
     location_enabled: locationEnabled,

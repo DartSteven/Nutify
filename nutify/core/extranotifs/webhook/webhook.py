@@ -33,6 +33,7 @@ from core.notifications import (
 )
 
 from core.notifications.cards import EVENT_CATALOG
+from core.numbers_util import to_float
 
 _CRITICAL_EVENTS = frozenset({
     'ONBATT', 'LOWBATT', 'COMMBAD', 'NOCOMM', 'SHUTDOWN', 'FSD', 'REPLBATT', 'NOBATT',
@@ -53,13 +54,6 @@ def _get_server_name():
     except Exception as e:
         logger.error(f"Failed to get server name in Webhook: {str(e)}")
         raise  # Re-raise the error rather than providing a fallback
-
-
-def _safe_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _loggable_url(url):
@@ -91,15 +85,16 @@ def _build_target_scoped_ups_info(target_id):
 
         ups_model = str(metric('device_model') or metric('ups_model') or getattr(target, 'name', 'Unknown'))
         ups_status = str(metric('ups_status') or ('NOCOMM' if target and getattr(target, 'last_test_status', True) is False else 'UNKNOWN'))
-        battery_charge = _safe_float(metric('battery_charge'))
-        input_voltage = _safe_float(metric('input_voltage'))
+        battery_charge = to_float(metric('battery_charge'))
+        input_voltage = to_float(metric('input_voltage'))
 
         return {
             'ups_model': ups_model,
             'device_serial': str(metric('device_serial') or 'Unknown'),
             'ups_status': ups_status,
-            'battery_charge': f"{battery_charge:.1f}" if battery_charge is not None else '0',
-            'input_voltage': f"{input_voltage:.1f}V" if input_voltage is not None else '0V',
+            # None means that the UPS does not report the value.
+            'battery_charge': f"{battery_charge:.1f}" if battery_charge is not None else None,
+            'input_voltage': f"{input_voltage:.1f}V" if input_voltage is not None else None,
         }
     except Exception as exc:
         logger.warning(f"Failed to build target-scoped webhook UPS info for target_id={target_id}: {exc}")
@@ -393,14 +388,14 @@ class WebhookNotifier:
                     "inline": True
                 })
                 
-            if 'battery_charge' in ups_data:
+            if ups_data.get('battery_charge') is not None:
                 embed["fields"].append({
                     "name": "Battery",
-                    "value": f"{ups_data.get('battery_charge', '0')}%",
+                    "value": f"{ups_data['battery_charge']}%",
                     "inline": True
                 })
                 
-            if 'input_voltage' in ups_data:
+            if ups_data.get('input_voltage') is not None:
                 embed["fields"].append({
                     "name": "Input Voltage",
                     "value": ups_data.get('input_voltage', 'Unknown'),
@@ -777,43 +772,6 @@ def test_notification(config, event_type=None):
         logger.error(f"Error in Webhook test notification: {str(e)}")
         return {'success': False, 'message': str(e)}
 
-def get_ups_info(ups_name=None, target_id=None):
-    """
-    Get UPS information from the database
-    
-    Args:
-        ups_name (str, optional): Name of the UPS. Defaults to None.
-        
-    Returns:
-        dict: UPS data
-    """
-    scoped_ups_info = _build_target_scoped_ups_info(target_id)
-    if scoped_ups_info:
-        return scoped_ups_info
-
-    if target_id is not None:
-        return {
-            'ups_model': 'Unknown',
-            'device_serial': 'Unknown',
-            'ups_status': 'NOCOMM',
-            'battery_charge': '0',
-            'input_voltage': '0V'
-        }
-
-    try:
-        # Legacy fallback for unscoped/single-monitor events.
-        from core.events.ups_notifier import get_detailed_ups_info
-        return get_detailed_ups_info(ups_name or 'ups@localhost')
-    except Exception as e:
-        logger.error(f"Error getting UPS info: {str(e)}")
-        return {
-            'ups_model': 'Unknown',
-            'device_serial': 'Unknown',
-            'ups_status': 'Unknown',
-            'battery_charge': '0',
-            'input_voltage': '0V'
-        }
-
 def _route(config):
     return outbox.route(config.get('id'), config['url'], config.get('server_type'))
 
@@ -832,19 +790,18 @@ def send_event(config, target, event, data):
 
 
 def replay_event(row, payload, stamp):
-    from .db import get_enabled_configs_for_event
+    from .db import store
 
-    configs = get_enabled_configs_for_event(row['event'], target_id=row['target'], strict=True)
-    for config in configs:
-        if _route(config) == row['destination']:
-            config = dict(config, server_name=payload.get('server_name', ''))
-            return WebhookNotifier(config).send_notification(row['event'], dict(payload, delayed=True))
+    config = store.get_event_config(row['event'], target_id=row['target'], strict=True)
+    if config and _route(config) == row['destination']:
+        config['server_name'] = payload.get('server_name', '')
+        return WebhookNotifier(config).send_notification(row['event'], dict(payload, delayed=True))
     return {'skipped': True, 'message': 'Webhook route changed'}
 
 
 def send_event_notification(event_type, ups_name=None, target_id=None, event_data=None):
     """
-    Send webhook notifications for a UPS event
+    Send the webhook notification for a UPS event
     
     Args:
         event_type (str): Event type (ONLINE, ONBATT, etc.)
@@ -854,19 +811,18 @@ def send_event_notification(event_type, ups_name=None, target_id=None, event_dat
         dict: Response with success status
     """
     try:
-        from core.extranotifs.webhook.db import get_enabled_configs_for_event
+        from core.extranotifs.webhook.db import store
         normalized_event = normalize_event_code(event_type)
         
         # Get server name
         server_name = _get_server_name()
         
         # Get UPS information
-        ups_info = get_ups_info(ups_name, target_id=target_id)
+        ups_info = _build_target_scoped_ups_info(target_id) or {}
         
-        # Get webhooks enabled for this event
-        webhooks = get_enabled_configs_for_event(normalized_event, target_id=target_id)
-        
-        if not webhooks:
+        webhook_config = store.get_event_config(normalized_event, target_id=target_id)
+
+        if not webhook_config:
             logger.debug(f"No webhooks enabled for event {event_type}")
             return {'success': False, 'skipped': True, 'message': 'No webhooks enabled for this event'}
         
@@ -886,8 +842,8 @@ def send_event_notification(event_type, ups_name=None, target_id=None, event_dat
                 target_label=str(ups_name or 'notification'),
                 metrics={
                     'ups_status': ups_info.get('ups_status'),
-                    'battery_charge': _safe_float(ups_info.get('battery_charge')),
-                    'input_voltage': _safe_float(str(ups_info.get('input_voltage') or '').replace('V', '')),
+                    'battery_charge': to_float(ups_info.get('battery_charge')),
+                    'input_voltage': to_float(str(ups_info.get('input_voltage') or '').replace('V', '')),
                 },
                 reason='',
             )
@@ -899,57 +855,25 @@ def send_event_notification(event_type, ups_name=None, target_id=None, event_dat
             payload_data.update(event_data)
         payload_data['notification_card'] = notification_card
         
-        # Send to all enabled webhooks
-        results = []
-        for webhook_config in webhooks:
+        webhook_config['server_name'] = server_name
+        render_mode = normalize_render_mode(webhook_config.get('render_mode'))
+        payload_data['render_mode'] = render_mode
+        payload_data['message_text'] = render_ntfy_text_from_card(notification_card, render_mode=render_mode)
+        if render_mode == 'graphic':
+            payload_data['message_html'] = render_mail_html_from_card(notification_card)
             try:
-                # Add server_name to each webhook config
-                webhook_config['server_name'] = server_name
-                config_render_mode = normalize_render_mode(webhook_config.get('render_mode'))
-                payload_for_config = dict(payload_data)
-                payload_for_config['render_mode'] = config_render_mode
-                payload_for_config['message_text'] = render_ntfy_text_from_card(
-                    notification_card,
-                    render_mode=config_render_mode,
+                image_bytes = render_notification_card_png(notification_card)
+                payload_data['message_image_png_base64'] = base64.b64encode(image_bytes).decode('ascii')
+                payload_data['message_image_mime'] = 'image/png'
+            except Exception as graphic_exc:
+                logger.warning(
+                    "Webhook graphic image rendering fallback to text/html only for config_id=%s: %s",
+                    webhook_config.get('id'),
+                    graphic_exc,
                 )
-                if config_render_mode == 'graphic':
-                    payload_for_config['message_html'] = render_mail_html_from_card(notification_card)
-                    try:
-                        image_bytes = render_notification_card_png(notification_card)
-                        payload_for_config['message_image_png_base64'] = base64.b64encode(image_bytes).decode('ascii')
-                        payload_for_config['message_image_mime'] = 'image/png'
-                    except Exception as graphic_exc:
-                        logger.warning(
-                            "Webhook graphic image rendering fallback to text/html only for config_id=%s: %s",
-                            webhook_config.get('id'),
-                            graphic_exc,
-                        )
-                
-                result = send_event(webhook_config, target_id, normalized_event, payload_for_config)
-                results.append({
-                    'webhook_id': webhook_config.get('id'),
-                    'webhook_name': webhook_config.get('name'),
-                    'success': result.get('success'),
-                    'message': result.get('message')
-                })
-            except Exception as e:
-                logger.error(f"Error sending to webhook {webhook_config.get('id')}: {str(e)}")
-                results.append({
-                    'webhook_id': webhook_config.get('id'),
-                    'webhook_name': webhook_config.get('name'),
-                    'success': False,
-                    'message': str(e)
-                })
-        
-        # Consider successful if at least one webhook was sent successfully
-        success = any(result.get('success') for result in results)
-        
-        return {
-            'success': success,
-            'message': f"Sent to {len(results)} webhooks, {sum(1 for r in results if r.get('success'))} succeeded",
-            'results': results
-        }
-        
+
+        return send_event(webhook_config, target_id, normalized_event, payload_data)
+
     except Exception as e:
         logger.error(f"Error sending webhook event notifications: {str(e)}")
-        return {'success': False, 'message': str(e)} 
+        return {'success': False, 'message': str(e)}

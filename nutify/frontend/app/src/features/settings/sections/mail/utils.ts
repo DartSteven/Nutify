@@ -9,11 +9,13 @@ import type {
   NotificationSelection,
   NotificationSelections,
   ProviderMap,
+  ReportPeriodType,
   ReportScheduleRow,
   ReportSettingsState,
   ScheduleFormState,
 } from './types'
 import { LEGACY_NOTIFICATION_EVENTS } from '../shared/notificationEvents'
+import { PERIOD_TYPE_OPTIONS } from './constants'
 
 type JsonRecord = Record<string, unknown>
 
@@ -154,30 +156,10 @@ export function emailOptionLabel(config: MailConfigRow, providers: ProviderMap):
   return `${config.id} - ${provider} - ${recipient}`
 }
 
-export function parseScheduleTimeToLocal(utcTime: string): string {
-  if (!utcTime || !utcTime.includes(':')) {
-    return utcTime
-  }
-  const [hoursRaw, minutesRaw] = utcTime.split(':')
-  const hours = Number(hoursRaw)
-  const minutes = Number(minutesRaw)
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) {
-    return utcTime
-  }
-  const now = new Date()
-  const utcDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hours, minutes, 0))
-  const localHours = String(utcDate.getHours()).padStart(2, '0')
-  const localMinutes = String(utcDate.getMinutes()).padStart(2, '0')
-  return `${localHours}:${localMinutes}`
-}
-
 export function formatScheduleDays(days: number[]): string {
   const shortDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   const sorted = [...days].sort((a, b) => a - b)
-  if (sorted.length === 0) {
-    return 'No days selected'
-  }
-  if (sorted.length === 7) {
+  if (sorted.length === 0 || sorted.length === 7) {
     return 'Every day'
   }
   if (sorted.length === 5 && !sorted.includes(0) && !sorted.includes(6)) {
@@ -191,15 +173,9 @@ export function formatScheduleDays(days: number[]): string {
 
 export function formatSchedulePeriod(schedule: ReportScheduleRow): string {
   const periodType = schedule.period_type || 'daily'
-  const periodLabelMap: Record<string, string> = {
-    daily: 'Daily',
-    yesterday: 'Yesterday',
-    last_week: 'Last 7 Days',
-    last_month: 'Last 30 Days',
-    last_year: 'Last 12 Months',
-  }
-  if (periodLabelMap[periodType]) {
-    return periodLabelMap[periodType]
+  const option = PERIOD_TYPE_OPTIONS.find(({ value }) => value === periodType)
+  if (option && periodType !== 'range') {
+    return option.label
   }
   if (periodType === 'range') {
     const from = schedule.from_date ? new Date(schedule.from_date).toLocaleDateString() : 'N/A'
@@ -226,16 +202,10 @@ export function fillScheduleForm(schedule: ReportScheduleRow): ScheduleFormState
   return {
     editId: schedule.id,
     selectedDays: Array.isArray(schedule.days) ? [...schedule.days] : [],
-    time: parseScheduleTimeToLocal(schedule.time || ''),
+    time: schedule.time,
     reports: Array.isArray(schedule.reports) ? [...schedule.reports] : [],
-    periodType:
-      schedule.period_type === 'range' ||
-      schedule.period_type === 'yesterday' ||
-      schedule.period_type === 'last_week' ||
-      schedule.period_type === 'last_month' ||
-      schedule.period_type === 'last_year'
-        ? schedule.period_type
-        : 'yesterday',
+    periodType: schedule.period_type as ReportPeriodType,
+    enabled: schedule.enabled,
     rangeFromDate: schedule.from_date ? schedule.from_date.split('T')[0] : '',
     rangeToDate: schedule.to_date ? schedule.to_date.split('T')[0] : '',
     mailConfigId: schedule.mail_config_id ? String(schedule.mail_config_id) : '',

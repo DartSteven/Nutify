@@ -197,7 +197,7 @@ export function registerPrimaryModesRuntime(ctx) {
             const deviceElement = document.createElement('div')
             deviceElement.className = 'scan-device'
             deviceElement.__device = device
-            deviceElement.innerHTML = `<div class="scan-device-name">${device.name}</div><div class="scan-device-details">Driver: ${device.driver || 'Unknown'}<br>Port: ${device.port || 'Unknown'}</div>`
+            deviceElement.innerHTML = `<div class="scan-device-name">${ctx.actions.escapeHtml(device.name)}</div><div class="scan-device-details">Driver: ${ctx.actions.escapeHtml(device.driver || 'Unknown')}<br>Port: ${ctx.actions.escapeHtml(device.port || 'Unknown')}</div>`
 
             deviceElement.addEventListener('click', function selectDevice() {
               if (state.primaryTargetPrepared) {
@@ -273,7 +273,7 @@ export function registerPrimaryModesRuntime(ctx) {
       })
       .catch((error) => {
         console.error('Error:', error)
-        scanResults.innerHTML = `<div class="no-devices-found">Error scanning for UPS devices: ${error.message}</div>`
+        scanResults.innerHTML = `<div class="no-devices-found">Error scanning for UPS devices: ${ctx.actions.escapeHtml(error.message)}</div>`
         ctx.actions.clearSelectedAutoDetectedDevice?.(mode)
       })
   }

@@ -1,10 +1,6 @@
-/**
- * Multimonitormixedlocalremotestandalone.
- *
- * Frontend module used by Nutify React UI flows and state management.
- */
+/** Target editor of the multi-UPS setups that include remote NUT servers. */
 
-export function MultiMonitorMixedLocalRemoteStandalone() {
+export function MultiMonitorTargets() {
   return (
     <div id="multi-targets-section" className="mode-config hidden">
       <div id="multi-target-progress" className="form-help hidden" style={{ marginBottom: '14px' }}>

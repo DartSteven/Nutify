@@ -18,7 +18,6 @@ from .settings import (
     get_server_name,
     get_workspace_monitoring_profile,
     get_target_timezone,
-    get_encryption_key,
     
     # Settings variables (added from load_settings)
     DB_NAME,
@@ -139,7 +138,6 @@ __all__ = [
     'get_server_name',
     'get_workspace_monitoring_profile',
     'get_target_timezone',
-    'get_encryption_key',
     'DB_NAME',
     'CACHE_SECONDS',
     'LOG_LEVEL',

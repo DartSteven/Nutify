@@ -15,7 +15,6 @@ import { useAppStore } from '../../store/appStore'
 import { acceptsDelay, detailsForCommand, iconForCommand } from './commandPresentation'
 import {
   asArray,
-  asRecord,
   DEFAULT_STATS,
   formatLogTimestamp,
   normalizeCommands,
@@ -25,6 +24,7 @@ import {
   type CommandLog,
   type CommandStats,
 } from './helpers'
+import { asRecord } from '../../lib/utils/records'
 
 export function UpsCmdPage() {
   const bootstrapTimezone = useAppStore((state) => state.bootstrap?.timezone ?? 'UTC')
@@ -44,6 +44,7 @@ export function UpsCmdPage() {
   const [logs, setLogs] = useState<CommandLog[]>([])
   const [socketConnected, setSocketConnected] = useState(false)
   const [currentCommand, setCurrentCommand] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [clearModalOpen, setClearModalOpen] = useState(false)
   const [infoCommand, setInfoCommand] = useState<string | null>(null)
   const [confirmModalOpen, setConfirmModalOpen] = useState(false)
@@ -88,7 +89,9 @@ export function UpsCmdPage() {
   }, [activeTargetId])
 
   const refreshAll = useCallback(async () => {
-    await Promise.all([loadCommands(), loadStats(), loadLogs()])
+    const results = await Promise.allSettled([loadCommands(), loadStats(), loadLogs()])
+    const failure = results.find((result) => result.status === 'rejected')
+    setLoadError(failure ? String(failure.reason instanceof Error ? failure.reason.message : failure.reason) : null)
   }, [loadCommands, loadLogs, loadStats])
 
   useEffect(() => {
@@ -246,6 +249,7 @@ export function UpsCmdPage() {
           <p className="page_subtitle">UPS Management and Command Control</p>
         </div>
       </div>
+      {loadError ? <div className="options_alert options_alert_danger" role="alert">{loadError}</div> : null}
 
       <div className="stats_grid">
         <div className="stat_card">

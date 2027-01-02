@@ -8,7 +8,6 @@ import sqlite3
 from datetime import datetime
 from ..db.ups import db
 from flask import current_app, has_app_context
-import shutil
 import re
 import io
 import zipfile
@@ -16,6 +15,7 @@ from core.settings import LOG_FILE
 from sqlalchemy import func, text
 from types import SimpleNamespace
 from typing import Dict
+from core.db.sqlite_backup import backup_sqlite_file
 from core.logger import options_logger as logger
 from core.multi_nut.target_scope import resolve_settings_target_id
 
@@ -244,19 +244,7 @@ def backup_database():
     """Create and return a backup of the database"""
     try:
         db_path = current_app.config['SQLALCHEMY_DATABASE_URI'].replace('sqlite:///', '')
-        backup_dir = os.path.join(os.path.dirname(db_path), 'backups')
-        os.makedirs(backup_dir, exist_ok=True)
-        
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        backup_path = os.path.join(backup_dir, f'nutify_backup_{timestamp}.db')
-        
-        # Close all connections
-        db.session.remove()
-        db.engine.dispose()
-        
-        # Copy database file
-        shutil.copy2(db_path, backup_path)
-        
+        backup_path = backup_sqlite_file(db_path)
         return backup_path
         
     except Exception as e:

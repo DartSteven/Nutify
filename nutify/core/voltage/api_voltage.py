@@ -15,6 +15,7 @@ from core.multi_nut.domain_proxy import (
     resolve_target_id,
 )
 from .voltage import get_voltage_stats, get_voltage_history
+from core.numbers_util import to_float_or_zero
 
 logger.info("🔌 Initializing voltage API routes")
 
@@ -44,13 +45,6 @@ TARGET_VOLTAGE_STATS_METRICS = (
 )
 
 
-def _safe_float(value, default=0.0):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _legacy_realtime_window(tz, minutes=5):
     """Return HH:MM window for legacy single-profile realtime fallback."""
     now_local = datetime.now(tz)
@@ -69,7 +63,7 @@ def _build_target_voltage_metrics(target_id):
         value = snapshot_metrics.get(metric)
         if value is None:
             continue
-        metrics[metric] = _safe_float(value)
+        metrics[metric] = to_float_or_zero(value)
 
     if snapshot_metrics.get('input_sensitivity') is not None:
         metrics['input_sensitivity'] = str(snapshot_metrics.get('input_sensitivity'))
@@ -102,10 +96,10 @@ def _build_target_voltage_stats(target_id, period='day', from_time=None, to_time
             'available': False,
         }
         stats[metric] = {
-            'min': _safe_float(metric_summary.get('min')),
-            'max': _safe_float(metric_summary.get('max')),
-            'avg': _safe_float(metric_summary.get('avg')),
-            'current': _safe_float(metric_summary.get('current')),
+            'min': to_float_or_zero(metric_summary.get('min')),
+            'max': to_float_or_zero(metric_summary.get('max')),
+            'avg': to_float_or_zero(metric_summary.get('avg')),
+            'current': to_float_or_zero(metric_summary.get('current')),
             'available': bool(metric_summary.get('available')),
         }
     return stats
@@ -167,7 +161,7 @@ def register_api_routes(app):
 
             return jsonify({'success': True, 'data': metrics})
         except Exception as e:
-            return jsonify({'success': False, 'error': str(e)})
+            return jsonify({'success': False, 'error': str(e)}), 500
     
     @app.route('/api/voltage/stats')
     def api_voltage_stats():
@@ -288,6 +282,6 @@ def register_api_routes(app):
             
         except Exception as e:
             logger.error(f"Error checking for hour data: {str(e)}")
-            return jsonify({'has_data': False, 'error': str(e)})
+            return jsonify({'has_data': False, 'error': str(e)}), 500
 
     return app 

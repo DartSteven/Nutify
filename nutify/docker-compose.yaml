@@ -45,18 +45,21 @@ services:
       ENABLE_LOG_STARTUP: Y      # Enable safe startup diagnostics.
       SSL_ENABLED: "false"      # Enable only with valid mounted TLS files.
       SOCKETIO_ALLOWED_ORIGINS: ${SOCKETIO_ALLOWED_ORIGINS:-}
+      # Set "true" only to let tools read /api/data/all without signing in.
+      PUBLIC_UPS_DATA_API: "false"
 
-    # External DNS with short timeout and one fallback resolver.
-    dns:
-      - 1.1.1.1 # Cloudflare DNS.
-      - 8.8.8.8 # Google Public DNS fallback.
+    # Name resolution follows the Docker host, so local names such as "nas.lan" work.
+    # Remove the "#" below only to force specific resolvers.
+    # dns:
+    #   - 192.0.2.53
     dns_opt:
       - timeout:2 # Seconds per attempt.
       - attempts:2 # Attempts before failure.
 
     # Published NUT, HTTP, and optional HTTPS ports.
     ports:
-      - "3493:3493" # NUT upsd endpoint.
+      # Remove the "#" only when other machines read this UPS (network server mode).
+      # - "3493:3493"
       - "5050:5050" # Nutify HTTP interface.
       - "443:443"   # Nutify HTTPS interface.
 

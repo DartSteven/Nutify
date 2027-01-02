@@ -8,7 +8,6 @@ This module provides functionality for:
 """
 
 import os
-import re
 import subprocess
 import time
 import logging
@@ -27,7 +26,9 @@ from core.settings import (
 )
 from core.nut_config import check_nut_config_files
 from core.logger import system_logger  # Import system_logger for main console output
-from core.events.notifier_path import get_ups_notifier_command_path
+from core.nut_config.local_credentials import repair_installed_accounts
+from core.nut_config.monitor_lines import enforce_notifycmd, normalize_upsmon_conf
+from core.nut.processes import is_running
 from core.nut.service_user import get_nut_service_user
 
 # Set up logger
@@ -121,11 +122,7 @@ def check_service_status(service_name):
                             pass
         elif service_name == 'upsd':
             # For upsd, check the server process
-            cmd = "ps aux | grep -v grep | grep '[u]psd'"
-            
-            # Run the ps command to check for running processes
-            result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-            if result.stdout.strip():
+            if is_running(['upsd']):
                 logger.debug(f"Service {service_name} is running (via ps)")
                 return True
                 
@@ -143,11 +140,7 @@ def check_service_status(service_name):
                 logger.debug(f"Socket check failed: {str(e)}")
         elif service_name == 'upsmon':
             # For upsmon, check the monitor process
-            cmd = "ps aux | grep -v grep | grep '[u]psmon'"
-            
-            # Run the ps command to check for running processes
-            result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-            if result.stdout.strip():
+            if is_running(['upsmon']):
                 logger.debug(f"Service {service_name} is running (via ps)")
                 return True
         else:
@@ -268,78 +261,6 @@ def get_ups_monitor_config():
         return None, None
 
 
-def _normalize_monitor_line(line, default_username='monuser', default_password='monpass'):
-    """Normalize MONITOR line to modern format with username and password."""
-    stripped = line.strip()
-    if not stripped.startswith('MONITOR') or stripped.startswith('#'):
-        return line
-
-    leading_spaces = line[:len(line) - len(line.lstrip())]
-    content, inline_comment = stripped, ''
-    if '#' in stripped:
-        content, inline_comment = stripped.split('#', 1)
-        content = content.strip()
-        inline_comment = inline_comment.strip()
-
-    parts = content.split()
-    if len(parts) < 2:
-        return line
-
-    ups_spec = parts[1]
-    power_value = '1'
-    username = str(default_username or 'monuser').strip() or 'monuser'
-    password = str(default_password or 'monpass').strip() or 'monpass'
-    role = 'slave'
-
-    remaining = parts[2:]
-    if remaining and remaining[0].isdigit():
-        power_value = str(max(1, int(remaining[0])))
-        remaining = remaining[1:]
-
-    if len(remaining) == 1:
-        token = remaining[0]
-        if token.lower() in {'master', 'slave'}:
-            role = token.lower()
-        else:
-            username = str(token).strip() or username
-    elif len(remaining) == 2:
-        username = str(remaining[0]).strip() or username
-        if remaining[1].lower() in {'master', 'slave'}:
-            role = remaining[1].lower()
-        else:
-            password = str(remaining[1]).strip() or password
-    elif len(remaining) >= 3:
-        username = str(remaining[0]).strip() or username
-        password = str(remaining[1]).strip() or password
-        candidate_role = str(remaining[2]).strip().lower()
-        role = candidate_role if candidate_role in {'master', 'slave'} else role
-
-    normalized = f"{leading_spaces}MONITOR {ups_spec} {power_value} {username} {password} {role}"
-    if inline_comment:
-        normalized += f"  # {inline_comment}"
-    return normalized
-
-
-def _enforce_notifycmd_line(content):
-    """Ensure upsmon.conf content contains one valid NOTIFYCMD line."""
-    notifycmd_line = f"NOTIFYCMD {get_ups_notifier_command_path()}"
-    safe_content = str(content or "")
-
-    if not safe_content.strip():
-        return notifycmd_line + '\n'
-
-    notifycmd_pattern = re.compile(r"(?im)^\s*NOTIFYCMD\s+.+$")
-    if notifycmd_pattern.search(safe_content):
-        return notifycmd_pattern.sub(notifycmd_line, safe_content)
-
-    shutdowncmd_pattern = re.compile(r"(?im)^\s*SHUTDOWNCMD\s+.+$")
-    if shutdowncmd_pattern.search(safe_content):
-        return shutdowncmd_pattern.sub(lambda match: f"{match.group(0)}\n{notifycmd_line}", safe_content, count=1)
-
-    suffix = '' if safe_content.endswith('\n') else '\n'
-    return safe_content + suffix + notifycmd_line + '\n'
-
-
 def normalize_upsmon_configuration_file(default_username='monuser', default_password='monpass'):
     """Normalize MONITOR lines and enforce NOTIFYCMD inside upsmon.conf."""
     if not os.path.exists(UPSMON_CONF_PATH):
@@ -348,18 +269,9 @@ def normalize_upsmon_configuration_file(default_username='monuser', default_pass
     with open(UPSMON_CONF_PATH, 'r') as file_handle:
         original_content = file_handle.read()
 
-    normalized_lines = [
-        _normalize_monitor_line(
-            line,
-            default_username=default_username,
-            default_password=default_password,
-        )
-        for line in original_content.splitlines()
-    ]
-    normalized_content = '\n'.join(normalized_lines)
-    if original_content.endswith('\n'):
-        normalized_content += '\n'
-    normalized_content = _enforce_notifycmd_line(normalized_content)
+    normalized_content = enforce_notifycmd(
+        normalize_upsmon_conf(original_content, default_username, default_password)
+    )
 
     if normalized_content == original_content:
         return False
@@ -484,6 +396,12 @@ def start_nut_services(wait_time=None):
         normalize_upsmon_configuration_file()
     except Exception as normalize_error:
         logger.warning(f"Could not normalize upsmon.conf before startup: {normalize_error}")
+
+    try:
+        if repair_installed_accounts(UPSD_USERS_PATH):
+            system_logger.warning("Repaired the upsmon permissions in upsd.users")
+    except OSError as repair_error:
+        system_logger.warning(f"Could not repair upsd.users before startup: {repair_error}")
         
     # Check execution permissions on the binary files
     logger.debug("🔍 DEBUG - Checking execution permissions on NUT binaries")
@@ -854,9 +772,9 @@ def start_nut_services(wait_time=None):
                 all_success = False
         
         # Log status of all services we checked
-        for service, is_running in status.items():
-            status_icon = "✅" if is_running else "❌"
-            status_text = "running" if is_running else "NOT running"
+        for service, running in status.items():
+            status_icon = "✅" if running else "❌"
+            status_text = "running" if running else "NOT running"
             summary.append(f"  {status_icon} Service {service} is {status_text}")
         
         # For netclient mode, check if upsc works even if upsmon failed
@@ -882,25 +800,25 @@ def start_nut_services(wait_time=None):
             if nut_mode == 'netclient':
                 # Log each line separately instead of joining with newlines
                 logger.info("NUT services status:")
-                for service, is_running in status.items():
-                    status_icon = "✅" if is_running else "❌"
-                    status_text = "running" if is_running else "NOT running"
+                for service, running in status.items():
+                    status_icon = "✅" if running else "❌"
+                    status_text = "running" if running else "NOT running"
                     logger.info(f"  {status_icon} Service {service} is {status_text}")
                 logger.info(f"✅ Successfully started NUT in {nut_mode} mode")
             elif nut_mode == 'standalone':
                 # Log each line separately instead of joining with newlines
                 logger.info("NUT services status:")
-                for service, is_running in status.items():
-                    status_icon = "✅" if is_running else "❌"
-                    status_text = "running" if is_running else "NOT running"
+                for service, running in status.items():
+                    status_icon = "✅" if running else "❌"
+                    status_text = "running" if running else "NOT running"
                     logger.info(f"  {status_icon} Service {service} is {status_text}")
                 logger.info(f"✅ Successfully started NUT in {nut_mode} mode")
             elif nut_mode == 'netserver':
                 # Log each line separately instead of joining with newlines
                 logger.info("NUT services status:")
-                for service, is_running in status.items():
-                    status_icon = "✅" if is_running else "❌"
-                    status_text = "running" if is_running else "NOT running"
+                for service, running in status.items():
+                    status_icon = "✅" if running else "❌"
+                    status_text = "running" if running else "NOT running"
                     logger.info(f"  {status_icon} Service {service} is {status_text}")
                 logger.info(f"✅ Successfully started NUT in {nut_mode} mode")
         else:
@@ -908,9 +826,9 @@ def start_nut_services(wait_time=None):
             if nut_mode == 'netclient' and upsc_works:
                 # Log each line separately with proper logger
                 logger.info("NUT services status:")
-                for service, is_running in status.items():
-                    status_icon = "✅" if is_running else "❌"
-                    status_text = "running" if is_running else "NOT running"
+                for service, running in status.items():
+                    status_icon = "✅" if running else "❌"
+                    status_text = "running" if running else "NOT running"
                     logger.info(f"  {status_icon} Service {service} is {status_text}")
                 # Use system_logger instead of logger for the warning message to ensure consistent formatting
                 system_logger.warning(f"⚠️ upsmon failed but upsc works in {nut_mode} mode, continuing anyway")
@@ -918,9 +836,9 @@ def start_nut_services(wait_time=None):
             else:
                 # Log error status
                 logger.error("NUT services status:")
-                for service, is_running in status.items():
-                    status_icon = "✅" if is_running else "❌"
-                    status_text = "running" if is_running else "NOT running"
+                for service, running in status.items():
+                    status_icon = "✅" if running else "❌"
+                    status_text = "running" if running else "NOT running"
                     logger.error(f"  {status_icon} Service {service} is {status_text}")
                 err_msg = f"Failed to start critical services for {nut_mode} mode: {', '.join(critical_failures)}"
                 logger.error(f"❌ {err_msg}")

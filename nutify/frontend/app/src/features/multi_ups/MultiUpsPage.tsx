@@ -10,11 +10,11 @@ import { Link, useNavigate } from 'react-router-dom'
 
 import { getOverview, getTargets, setActiveTarget } from '../../lib/api/multiNut'
 import { useCacheWebSocketManager } from '../../lib/realtime/cacheWebSocketManager'
+import { showAlert } from '../../i18n/translate'
 import { useAppStore } from '../../store/appStore'
 import { MultiUpsLocationNetworkChart } from './MultiUpsLocationNetworkChart'
 import {
   ALL_LOCATIONS,
-  asRecord,
   asText,
   channelBadge,
   formatCost,
@@ -31,6 +31,7 @@ import {
   type RuntimeRow,
 } from './multiUpsSupport'
 import { asNullableNumber } from '../../lib/utils/numbers'
+import { asRecord } from '../../lib/utils/records'
 
 export function MultiUpsPage() {
   const navigate = useNavigate()
@@ -248,7 +249,8 @@ export function MultiUpsPage() {
       setSwitchingTargetId(targetId)
       await setActiveTarget(targetId)
       navigate('/')
-      window.location.href = '/'
+    } catch (error) {
+      showAlert(error instanceof Error ? error.message : 'Could not switch the UPS')
     } finally {
       setSwitchingTargetId(null)
     }

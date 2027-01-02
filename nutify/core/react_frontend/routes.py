@@ -9,7 +9,16 @@ from urllib.parse import parse_qs, urlparse
 from flask import Blueprint, current_app, jsonify, request, send_file, send_from_directory
 from werkzeug.exceptions import NotFound
 
-from core.auth import get_current_user, is_auth_disabled, is_authenticated, is_login_configured, require_auth_json
+from core.auth import (
+    get_current_user,
+    get_session_user,
+    is_admin,
+    is_auth_disabled,
+    is_authenticated,
+    is_login_configured,
+    require_auth_json,
+)
+from core.auth.api_policy import DELEGABLE_TABS
 from core.react_frontend.api_catalog import build_api_catalog
 
 
@@ -133,8 +142,6 @@ def _resolve_requested_settings_view() -> str:
 
 def _safe_user_options_payload() -> dict[str, Any]:
     """Return settings tab visibility payload for current user."""
-    current_user = get_current_user() or {}
-
     if is_auth_disabled():
         return {
             'settings_view': _resolve_requested_settings_view(),
@@ -142,56 +149,21 @@ def _safe_user_options_payload() -> dict[str, Any]:
             'options_tabs': dict(DEFAULT_OPTIONS_TABS),
         }
 
-    payload = {
+    user = get_session_user()
+    user_is_admin = bool(user) and is_admin()
+    if user_is_admin:
+        options_tabs = dict(DEFAULT_OPTIONS_TABS)
+    else:
+        granted = (user.get_options_tabs() or {}) if user else {}
+        options_tabs = {key: key in DELEGABLE_TABS and bool(granted.get(key)) for key in DEFAULT_OPTIONS_TABS}
+        options_tabs['telegram'] = options_tabs['extranotifs']
+        options_tabs['about'] = True
+
+    return {
         'settings_view': _resolve_requested_settings_view(),
-        'is_admin': False,
-        'options_tabs': {
-            **DEFAULT_OPTIONS_TABS,
-            'options': False,
-            'advanced': False,
-            'renamer': False,
-            'operations': False,
-            'admin': False,
-        },
+        'is_admin': user_is_admin,
+        'options_tabs': options_tabs,
     }
-
-    try:
-        from core import auth as auth_module
-
-        login_model = getattr(auth_module, 'LoginAuth', None)
-        user_id = current_user.get('id')
-        if not login_model or not user_id:
-            role = str(current_user.get('role') or '').strip().lower()
-            if role == 'administrator':
-                payload['is_admin'] = True
-                payload['options_tabs'] = dict(DEFAULT_OPTIONS_TABS)
-            return payload
-
-        user = login_model.query.filter_by(id=int(user_id), is_active=True).first()
-        if not user:
-            return payload
-
-        role = str(getattr(user, 'role', '')).strip().lower()
-        is_admin = bool(getattr(user, 'is_admin', False)) or role == 'administrator'
-        payload['is_admin'] = is_admin
-
-        if is_admin:
-            payload['options_tabs'] = dict(DEFAULT_OPTIONS_TABS)
-            return payload
-
-        if hasattr(user, 'get_options_tabs'):
-            options_tabs = user.get_options_tabs() or {}
-            normalized = {}
-            for key in DEFAULT_OPTIONS_TABS.keys():
-                if key == 'about':
-                    normalized[key] = True
-                else:
-                    normalized[key] = bool(options_tabs.get(key, False))
-            payload['options_tabs'] = normalized
-    except Exception:
-        pass
-
-    return payload
 
 
 def _react_bundle_error_response():

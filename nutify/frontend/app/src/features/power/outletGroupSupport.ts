@@ -1,10 +1,12 @@
-import { aggregateSeries, asRecord, type ApexPoint, type MetricStats } from './powerPageSupport'
-import { asNullableNumber, asNumber } from '../../lib/utils/numbers'
+import { aggregateSeries, type ApexPoint } from './powerPageSupport'
+import { parseHistorySeries, parseStats, type MetricStats } from '../../lib/utils/measures'
+import { asNullableNumber } from '../../lib/utils/numbers'
+import { asRecord } from '../../lib/utils/records'
 
 export type OutletGroup = {
   key: string
   label: string
-  current: number
+  current: number | null
   available: boolean
   stats: MetricStats
   series: ApexPoint[]
@@ -36,29 +38,6 @@ function outletLabel(key: string): string {
   return parts.length ? `Outlet ${parts.join(' ')}` : 'Outlet Total'
 }
 
-function parseStats(value: unknown): MetricStats {
-  const row = asRecord(value)
-  return {
-    min: asNumber(row.min),
-    max: asNumber(row.max),
-    avg: asNumber(row.avg),
-    current: asNumber(row.current),
-    available: Boolean(row.available),
-  }
-}
-
-function parseSeries(value: unknown): ApexPoint[] {
-  if (!Array.isArray(value)) {
-    return []
-  }
-  return value
-    .map((item) => {
-      const row = asRecord(item)
-      return { x: asNumber(row.timestamp), y: asNumber(row.value) }
-    })
-    .filter((point) => point.x > 0)
-}
-
 export function parseOutletGroupsPayload(payload: unknown): OutletGroupsPayload {
   const data = asRecord(asRecord(payload).data)
   const groupsRaw = Array.isArray(data.groups) ? data.groups : []
@@ -73,10 +52,10 @@ export function parseOutletGroupsPayload(payload: unknown): OutletGroupsPayload 
       return {
         key,
         label: String(row.label ?? outletLabel(key)),
-        current: asNumber(row.current),
+        current: asNullableNumber(row.current),
         available: Boolean(row.available),
         stats,
-        series: parseSeries(row.series),
+        series: parseHistorySeries(row.series).map((point) => ({ x: point.timestamp, y: point.value })),
       }
     })
     .filter((item): item is OutletGroup => item !== null)

@@ -1,6 +1,6 @@
 """WebSocket used by the web interface to receive live updates."""
 
-from flask import request, session
+from flask import request
 from flask_socketio import SocketIO
 
 from core.logger import database_logger as logger
@@ -12,9 +12,9 @@ websocket = SocketIO()
 @websocket.on('connect')
 def handle_websocket_connect():
     """Accept only signed-in clients, unless authentication is disabled."""
-    from core.auth import is_auth_disabled
+    from core.auth import is_authenticated
 
-    if not is_auth_disabled() and not session.get('user_id'):
+    if not is_authenticated():
         logger.warning("Rejected unauthenticated cache websocket connection - SID: %s", request.sid)
         return False
     logger.info("🟢 WebSocket client connected - SID: %s", request.sid)

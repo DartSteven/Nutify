@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
 import pytz
@@ -18,6 +18,7 @@ from core.options.operations_runtime import (
 )
 from core.options.tariff import load_tariff
 
+from .long_history import load_hourly_history, load_status_changes
 from .storage_core import get_monitoring_profile, list_targets
 from .storage_snapshots import (
     extract_metric,
@@ -26,14 +27,11 @@ from .storage_snapshots import (
     load_target_history,
     parse_iso_timestamp,
 )
+from core.numbers_util import to_float
 
+# Longer periods are summarized by hour instead of reading every snapshot.
+_SNAPSHOT_HOURS = 7 * 24
 
-
-def _safe_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _safe_int(value):
@@ -155,8 +153,11 @@ def get_powerflow_settings(target_id: Optional[int] = None) -> Tuple[str, float,
 
             if config:
                 currency = config.currency or currency
-                price_per_kwh = float(config.price_per_kwh or price_per_kwh)
-                co2_factor = float(config.co2_factor or co2_factor)
+                # Zero is a valid price and a valid emission factor.
+                if config.price_per_kwh is not None:
+                    price_per_kwh = float(config.price_per_kwh)
+                if config.co2_factor is not None:
+                    co2_factor = float(config.co2_factor)
     except Exception as exc:
         logger.debug(f"Could not read PowerFlow settings for Multi-NUT summary: {exc}")
 
@@ -171,128 +172,121 @@ def _target_timezone(target_id: int):
     return _resolve_target_timezone(target_id, pytz.UTC)
 
 
+def _metric_series(history: List[Dict[str, object]], metric: str) -> List[Dict[str, object]]:
+    points = []
+    for row in history:
+        value = to_float(extract_metric(row, metric))
+        if value is not None:
+            points.append({'x': row['_ts_ms'], 'y': round(value, 2)})
+    return points
+
+
+def _status_events(rows: List[Dict[str, object]]) -> Tuple[List[Dict[str, object]], str]:
+    """Return the status changes and the latest status as reported."""
+    events: List[Dict[str, object]] = []
+    latest_status = 'UNKNOWN'
+    for row in rows:
+        latest_status = str(extract_metric(row, 'ups_status') or latest_status)
+        normalized = latest_status.strip().upper()
+        if normalized and (not events or events[-1]['status'] != normalized):
+            events.append({'x': row['_ts_ms'], 'status': normalized})
+    return events, latest_status
+
+
+def _with_timestamps(rows: List[Dict[str, object]]) -> List[Dict[str, object]]:
+    stamped = []
+    for row in rows:
+        timestamp = parse_iso_timestamp(row.get('timestamp_utc'))
+        if timestamp:
+            stamped.append({**row, '_ts': timestamp, '_ts_ms': int(timestamp.timestamp() * 1000)})
+    return stamped
+
+
+def _power_watts(row: Dict[str, object], target_id: int) -> float:
+    power = to_float(extract_metric(row, 'ups_realpower'))
+    if power is None:
+        power = compute_realpower_watts(row, target_id=target_id, nominal_default=0.0)
+    return power
+
+
+def _snapshot_intervals(history: List[Dict[str, object]], target_id: int):
+    """Yield start, hours and power of the time between consecutive snapshots."""
+    for previous, current in zip(history, history[1:]):
+        delta_hours = (current['_ts'] - previous['_ts']).total_seconds() / 3600
+        if delta_hours > 0:
+            # Prevent huge gaps from inflating estimates.
+            yield previous['_ts'], min(delta_hours, 1 / 3), _power_watts(previous, target_id)
+
+
+def _hourly_intervals(history: List[Dict[str, object]], target_id: int):
+    """Yield start, measured hours and average power of every stored hour."""
+    for row in history:
+        if row['measured_count']:
+            # Snapshots are stored once a minute.
+            yield row['_ts'], min(1.0, row['measured_count'] / 60), _power_watts(row, target_id)
+
+
 def build_target_dashboard(target_id: int, hours: int = 24) -> Dict[str, object]:
     """Build summary and chart series for target dashboard."""
-    history = load_target_history(target_id, hours=hours, limit=20000)
+    hourly = hours > _SNAPSHOT_HOURS
+    if hourly:
+        history = _with_timestamps(load_hourly_history(target_id, hours))
+        status_rows = _with_timestamps(load_status_changes(target_id, hours))
+        samples = sum(row['sample_count'] for row in history)
+        intervals = _hourly_intervals(history, target_id)
+    else:
+        history = _with_timestamps(load_target_history(target_id, hours=hours, limit=20000))
+        status_rows = history
+        samples = len(history)
+        intervals = _snapshot_intervals(history, target_id)
+
     currency, price_per_kwh, co2_factor = get_powerflow_settings(target_id=target_id)
-
-    if not history:
-        return {
-            'summary': {
-                'energy_wh': 0.0,
-                'cost': 0.0,
-                'currency': currency,
-                'co2_kg': 0.0,
-                'avg_load': 0.0,
-                'latest_status': 'UNKNOWN',
-                'samples': 0,
-                'events_count': 0,
-            },
-            'series': {
-                'power': [],
-                'battery': [],
-                'load': [],
-                'voltage': [],
-                'status_events': [],
-            },
-        }
-
     tariff = load_tariff(target_id, price_per_kwh)
     timezone = _target_timezone(target_id) if tariff.active else pytz.UTC
-    period_cost = 0.0
-    power_series: List[Dict[str, object]] = []
-    battery_series: List[Dict[str, object]] = []
-    load_series: List[Dict[str, object]] = []
-    voltage_series: List[Dict[str, object]] = []
-    status_events: List[Dict[str, object]] = []
 
     energy_wh = 0.0
-    load_samples: List[float] = []
-    latest_status = 'UNKNOWN'
-    previous_ts = None
-    previous_power = None
-    previous_status = None
-
-    for row in history:
-        ts = parse_iso_timestamp(row.get('timestamp_utc'))
-        if not ts:
-            continue
-
-        ts_ms = int(ts.timestamp() * 1000)
-
-        power = _safe_float(extract_metric(row, 'ups_realpower'))
-        if power is None:
-            power = compute_realpower_watts(row, target_id=target_id, nominal_default=0.0)
-        battery = _safe_float(extract_metric(row, 'battery_charge'))
-        load = _safe_float(extract_metric(row, 'ups_load'))
-        voltage = _safe_float(extract_metric(row, 'input_voltage'))
-        status = extract_metric(row, 'ups_status') or latest_status
-
-        latest_status = str(status or 'UNKNOWN')
-
-        if power is not None:
-            power_series.append({'x': ts_ms, 'y': round(power, 2)})
-
-        if battery is not None:
-            battery_series.append({'x': ts_ms, 'y': round(battery, 2)})
-
-        if load is not None:
-            load_samples.append(load)
-            load_series.append({'x': ts_ms, 'y': round(load, 2)})
-
-        if voltage is not None:
-            voltage_series.append({'x': ts_ms, 'y': round(voltage, 2)})
-
-        normalized_status = str(status or 'UNKNOWN').strip().upper()
-        if normalized_status and normalized_status != previous_status:
-            status_events.append(
-                {
-                    'x': ts_ms,
-                    'status': normalized_status,
-                }
-            )
-            previous_status = normalized_status
-
-        if previous_ts is not None and previous_power is not None and power is not None:
-            delta_hours = (ts - previous_ts).total_seconds() / 3600
-            if delta_hours > 0:
-                # Prevent huge gaps from inflating estimates.
-                delta_hours = min(delta_hours, 1 / 3)
-                energy_part = compute_energy_wh(previous_power, delta_hours, target_id=target_id)
-                energy_wh += energy_part
-                if tariff.active:
-                    price = tariff.price_at(previous_ts.astimezone(timezone))
-                    period_cost += compute_cost(energy_part, price, target_id=target_id)
-
-        previous_ts = ts
-        previous_power = power
-
-    avg_load = round(sum(load_samples) / len(load_samples), 2) if load_samples else 0.0
+    period_cost = 0.0
+    for start, duration, power in intervals:
+        energy_part = compute_energy_wh(power, duration, target_id=target_id)
+        energy_wh += energy_part
+        if tariff.active:
+            local_start = start.astimezone(timezone)
+            if hourly:
+                price = tariff.average_price(local_start, local_start + timedelta(hours=1))
+            else:
+                price = tariff.price_at(local_start)
+            period_cost += compute_cost(energy_part, price, target_id=target_id)
     if not tariff.active:
         period_cost = compute_cost(energy_wh, price_per_kwh, target_id=target_id)
-    cost = round(period_cost, 4)
-    co2_kg = round(compute_co2_kg(energy_wh, co2_factor, target_id=target_id), 4)
 
+    weighted_load = load_weight = 0.0
+    for row in history:
+        load = to_float(extract_metric(row, 'ups_load'))
+        if load is not None:
+            weight = row['measured_count'] if hourly else 1
+            weighted_load += load * weight
+            load_weight += weight
+
+    status_events, latest_status = _status_events(status_rows)
     return {
         'summary': {
             'energy_wh': round(energy_wh, 2),
-            'cost': cost,
+            'cost': round(period_cost, 4),
             'currency': currency,
-            'co2_kg': co2_kg,
-            'avg_load': avg_load,
+            'co2_kg': round(compute_co2_kg(energy_wh, co2_factor, target_id=target_id), 4),
+            'avg_load': round(weighted_load / load_weight, 2) if load_weight else 0.0,
             'latest_status': latest_status,
-            'samples': len(power_series),
+            'samples': samples,
             'events_count': len(status_events),
         },
         'series': {
-            'power': power_series,
-            'battery': battery_series,
-            'load': load_series,
-            'voltage': voltage_series,
+            'power': [{'x': row['_ts_ms'], 'y': round(_power_watts(row, target_id), 2)} for row in history],
+            'battery': _metric_series(history, 'battery_charge'),
+            'load': _metric_series(history, 'ups_load'),
+            'voltage': _metric_series(history, 'input_voltage'),
             'status_events': status_events,
         },
     }
-
 
 
 def list_targets_overview(hours: int = 24) -> List[Dict[str, object]]:
@@ -322,11 +316,11 @@ def list_targets_overview(hours: int = 24) -> List[Dict[str, object]]:
             'channels': channels,
             'latest_metrics': {
                 'ups_status': runtime_status,
-                'battery_charge': None if is_runtime_offline else _safe_float(_extract_latest_metric(latest, 'battery_charge')),
-                'battery_runtime': None if is_runtime_offline else _safe_float(_extract_latest_metric(latest, 'battery_runtime')),
-                'ups_realpower': None if is_runtime_offline else _safe_float(_extract_latest_metric(latest, 'ups_realpower')),
-                'ups_load': None if is_runtime_offline else _safe_float(_extract_latest_metric(latest, 'ups_load')),
-                'input_voltage': None if is_runtime_offline else _safe_float(_extract_latest_metric(latest, 'input_voltage')),
+                'battery_charge': None if is_runtime_offline else to_float(_extract_latest_metric(latest, 'battery_charge')),
+                'battery_runtime': None if is_runtime_offline else to_float(_extract_latest_metric(latest, 'battery_runtime')),
+                'ups_realpower': None if is_runtime_offline else to_float(_extract_latest_metric(latest, 'ups_realpower')),
+                'ups_load': None if is_runtime_offline else to_float(_extract_latest_metric(latest, 'ups_load')),
+                'input_voltage': None if is_runtime_offline else to_float(_extract_latest_metric(latest, 'input_voltage')),
             },
         })
 
@@ -374,7 +368,7 @@ def build_multi_target_report(hours: int = 24, target_id: Optional[int] = None) 
         totals['events_count'] += int(summary.get('events_count', 0) or 0)
         currency = summary.get('currency') or currency
 
-        avg_load = _safe_float(summary.get('avg_load'))
+        avg_load = to_float(summary.get('avg_load'))
         if avg_load is not None:
             load_values.append(avg_load)
 

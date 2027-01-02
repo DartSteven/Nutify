@@ -79,6 +79,13 @@ def _connect():
             yield db
 
 
+def discard_target(target):
+    """Drop the events still waiting for a deleted target."""
+    if _path().exists():
+        with _connect() as db:
+            db.execute("DELETE FROM pending WHERE target=?", (int(target),))
+
+
 def _wake(db, channel, destination, now):
     """Retry the waiting events of a destination without waiting for their backoff."""
     db.execute("""

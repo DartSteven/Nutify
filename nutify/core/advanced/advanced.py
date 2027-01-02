@@ -30,6 +30,9 @@ import time
 # Use the configured path from settings instead of hardcoding
 NUT_CONFIG_DIR = NUT_CONF_DIR
 
+# Number of previous versions kept next to each edited NUT file
+NUT_BACKUP_COPIES = 5
+
 # Define known NUT files and their documentation
 NUT_FILES = {
     "nut.conf": {
@@ -232,6 +235,15 @@ def read_nut_config_file(filename: str) -> Dict[str, Any]:
             "documentation": get_nut_file_documentation(filename)
         }
 
+def _rotate_backups(file_path: str) -> None:
+    """Copy the file to .bak and keep the previous copies as .bak.1, .bak.2, ..."""
+    names = [f"{file_path}.bak"] + [f"{file_path}.bak.{number}" for number in range(1, NUT_BACKUP_COPIES)]
+    for newer, older in reversed(list(zip(names, names[1:]))):
+        if os.path.exists(newer):
+            os.replace(newer, older)
+    shutil.copy2(file_path, names[0])
+
+
 def write_nut_config_file(filename: str, content: str) -> Dict[str, Any]:
     """
     Write content to a NUT configuration file.
@@ -260,11 +272,16 @@ def write_nut_config_file(filename: str, content: str) -> Dict[str, Any]:
             "message": f"Configuration file {filename} does not exist"
         }
     
-    # Create a backup of the file
     try:
-        shutil.copy2(file_path, backup_path)
+        with open(file_path, 'r') as f:
+            if f.read().strip() and not str(content or '').strip():
+                return {
+                    "success": False,
+                    "message": f"{filename} was not changed: the new content is empty"
+                }
+        _rotate_backups(file_path)
         logger.info(f"Created backup of {file_path} at {backup_path}")
-    except Exception as e:
+    except OSError as e:
         logger.error(f"Error creating backup of {file_path}: {str(e)}")
         return {
             "success": False,

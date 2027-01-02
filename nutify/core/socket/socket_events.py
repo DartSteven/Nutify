@@ -3,14 +3,18 @@
 Implements core runtime logic and helpers used by this feature.
 """
 
-from flask_socketio import emit
-from flask import request, current_app, session
+from flask_socketio import emit, join_room
+from flask import request, current_app
 from .socket_manager import socketio
 from ..db.ups import db, data_lock
 from ..logger import socket_logger as logger
-from ..auth import is_auth_disabled
+from ..auth import current_user_has_permission, is_authenticated
 from datetime import datetime
 logger.info("🌐 Initializing socket_events")
+
+# Command results and variable changes go only to users allowed on those pages.
+COMMAND_ROOM = 'permission:command'
+VARIABLE_ROOM = 'permission:settings'
 
 # Initialize UPSCommand from ModelClasses
 UPSCommand = None
@@ -39,10 +43,14 @@ def _init_models_if_needed():
 @socketio.on('connect')
 def handle_connect():
     """Handles the connection of a client"""
-    if not is_auth_disabled() and not session.get('user_id'):
+    if not is_authenticated():
         logger.warning(f'🟠 Rejected unauthenticated socket client - SID: {request.sid}')
         return False
     logger.info(f'🟢 Client connected - SID: {request.sid}')
+    if current_user_has_permission('command'):
+        join_room(COMMAND_ROOM)
+    if current_user_has_permission('settings'):
+        join_room(VARIABLE_ROOM)
     emit('connect_response', {'status': 'connected', 'sid': request.sid})
     # Send immediately the current data
     emit_command_stats()
@@ -81,7 +89,7 @@ def emit_command_stats():
             logger.debug(f"Emitting stats: {stats}")
             
             # Emit the event with the statistics
-            socketio.emit('command_stats_update', stats)
+            socketio.emit('command_stats_update', stats, to=COMMAND_ROOM)
             
     except Exception as e:
         logger.error(f"Error in the emission of the statistics: {str(e)}")
@@ -113,7 +121,7 @@ def emit_command_logs():
             logger.debug(f"Emitting logs: {logs}")
             
             # Emit the event with the logs
-            socketio.emit('command_logs_update', logs)
+            socketio.emit('command_logs_update', logs, to=COMMAND_ROOM)
             
     except Exception as e:
         logger.error(f"Error in the emission of the logs: {str(e)}")
@@ -132,7 +140,7 @@ def notify_command_executed(command, success, output):
                 'success': success,
                 'output': output,
                 'timestamp': datetime.now(current_app.CACHE_TIMEZONE).isoformat()
-            })
+            }, to=COMMAND_ROOM)
             
             # Update statistics and logs
             emit_command_stats()
@@ -144,7 +152,7 @@ def notify_command_executed(command, success, output):
 def notify_variable_update(data):
     """Notify the update of a variable"""
     try:
-        socketio.emit('variable_update', data)
+        socketio.emit('variable_update', data, to=VARIABLE_ROOM)
         emit_updated_history()
     except Exception as e:
         logger.error(f"Error in the notification of the variable: {str(e)}")
@@ -154,7 +162,7 @@ def emit_updated_history():
     try:
         from ..upsrw.upsrw import get_variable_history
         history = get_variable_history()
-        socketio.emit('history_update', history)
+        socketio.emit('history_update', history, to=VARIABLE_ROOM)
     except Exception as e:
         logger.error(f"Error emitting updated history: {str(e)}")
-        socketio.emit('history_update', []) 
+        socketio.emit('history_update', [], to=VARIABLE_ROOM)

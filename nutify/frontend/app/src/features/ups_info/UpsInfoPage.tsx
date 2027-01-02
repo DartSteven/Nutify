@@ -15,13 +15,8 @@ import { deviceDetailsKey, getDeviceDetails, type TrendGroup } from '../../lib/a
 import { DeviceInfoCards } from '../device/DeviceInfoCards'
 import { DeviceTrendsPanel } from '../device/DeviceTrendsPanel'
 import { FIELD_ICONS, SECTIONS } from './catalog'
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
-}
+import { asRecord } from '../../lib/utils/records'
+import { asNullableNumber } from '../../lib/utils/numbers'
 
 function parseApiData(payload: unknown): Record<string, unknown> {
   const body = asRecord(payload)
@@ -30,20 +25,7 @@ function parseApiData(payload: unknown): Record<string, unknown> {
 }
 
 function hasMeaningfulValue(value: unknown): boolean {
-  return value !== undefined && value !== null && value !== 'N/A'
-}
-
-function asNumber(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value
-  }
-  if (typeof value === 'string') {
-    const parsed = Number(value)
-    if (Number.isFinite(parsed)) {
-      return parsed
-    }
-  }
-  return null
+  return value !== undefined && value !== null && value !== 'N/A' && String(value).trim() !== ''
 }
 
 function formatUpsStatus(status: string): string {
@@ -86,7 +68,7 @@ function formatBatteryType(type: string): string {
 }
 
 function formatRuntime(secondsValue: unknown): string {
-  const seconds = asNumber(secondsValue)
+  const seconds = asNullableNumber(secondsValue)
   if (seconds === null || seconds <= 0) {
     return 'Unknown'
   }
@@ -101,30 +83,34 @@ function formatRuntime(secondsValue: unknown): string {
   return `${minutes} min`
 }
 
-function formatNumericField(key: string, numericValue: number): string {
-  if (key.includes('voltage')) {
-    return `${numericValue.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}V`
+/** Units of the fields that hold a measure; any other field is shown exactly as reported. */
+const MEASURES: Array<[RegExp, string, number]> = [
+  [/_(status|extended)$/, '', -1],
+  [/voltage|_transfer_(low|high)$/, 'V', 2],
+  [/current/, 'A', 2],
+  [/^ups_power/, 'VA', 2],
+  [/realpower_hrs$/, 'Wh', 2],
+  [/realpower_days$/, 'Wh', 2],
+  [/power/i, 'W', 2],
+  [/temperature/, '°C', 1],
+  [/frequency/, 'Hz', 2],
+  [/charge|load|efficiency|humidity/, '%', 1],
+]
+
+function formatMeasure(key: string, value: unknown): string | null {
+  const numeric = asNullableNumber(value)
+  const [, unit, decimals] = MEASURES.find(([pattern]) => pattern.test(key)) ?? [null, '', -1]
+  if (numeric === null || decimals < 0) {
+    return null
   }
-  if (key.includes('current')) {
-    return `${numericValue.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}A`
-  }
-  if (key.includes('power')) {
-    return `${numericValue.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}W`
-  }
-  if (key.includes('temperature')) {
-    return `${numericValue.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}°C`
-  }
-  if (key.includes('charge') || key.includes('load') || key.includes('efficiency')) {
-    return `${numericValue.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 1 })}%`
-  }
-  return numericValue.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+  return `${numeric.toLocaleString('en-US', { maximumFractionDigits: decimals })}${unit}`
 }
 
 function formatFieldValue(key: string, value: unknown, data: Record<string, unknown>): string {
   if (key === 'UPS_REALPOWER_NOMINAL') {
-    const realNominal = asNumber(data.ups_realpower_nominal)
-    const powerNominal = asNumber(data.ups_power_nominal)
-    const manualNominal = asNumber(data.UPS_REALPOWER_NOMINAL)
+    const realNominal = asNullableNumber(data.ups_realpower_nominal)
+    const powerNominal = asNullableNumber(data.ups_power_nominal)
+    const manualNominal = asNullableNumber(data.UPS_REALPOWER_NOMINAL)
     const selected = realNominal && realNominal > 0 ? realNominal : powerNominal && powerNominal > 0 ? powerNominal : manualNominal
     if (selected !== null) {
       return `${selected.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}W`
@@ -143,12 +129,7 @@ function formatFieldValue(key: string, value: unknown, data: Record<string, unkn
     return formatRuntime(value)
   }
 
-  const numeric = asNumber(value)
-  if (numeric !== null) {
-    return formatNumericField(key, numeric)
-  }
-
-  return String(value)
+  return formatMeasure(key, value) ?? String(value)
 }
 
 function fieldIcon(key: string): string {
@@ -220,8 +201,8 @@ export function UpsInfoPage() {
         .map(([label, key]) => {
           let resolvedLabel = label
           if (section.title === 'UPS Power' && key === 'UPS_REALPOWER_NOMINAL') {
-            const realNominal = asNumber(data.ups_realpower_nominal)
-            const powerNominal = asNumber(data.ups_power_nominal)
+            const realNominal = asNullableNumber(data.ups_realpower_nominal)
+            const powerNominal = asNullableNumber(data.ups_power_nominal)
             resolvedLabel = realNominal && realNominal > 0 || powerNominal && powerNominal > 0 ? 'Nominal Power' : 'Manual Nominal Power'
           }
           return [resolvedLabel, key, data[key]] as const

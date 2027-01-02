@@ -1,5 +1,7 @@
 /** Utility types and format helpers for Multi-UPS monitoring views. */
 
+import { asRecord } from '../../lib/utils/records'
+
 export type OverviewRow = {
   target: Record<string, unknown>
   summary: Record<string, unknown>
@@ -36,13 +38,6 @@ export function asText(value: unknown): string {
     return '-'
   }
   return String(value)
-}
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
 }
 
 export function parseJsonRecord(value: unknown): Record<string, unknown> {
@@ -106,7 +101,8 @@ export function statusState(rawValue: unknown): { isOnline: boolean; label: stri
   const rawStatus = String(rawValue ?? 'UNKNOWN').trim() || 'UNKNOWN'
   const normalized = rawStatus.toUpperCase()
   const offlineMarkers = ['ERROR', 'NOCOMM', 'TIMEOUT', 'COMMBAD', 'UNREACHABLE', 'OFFLINE', 'UNKNOWN']
-  const isOffline = offlineMarkers.some((marker) => normalized.includes(marker))
+  const markers = normalized.split(/[^A-Z0-9]+/)
+  const isOffline = offlineMarkers.some((marker) => markers.includes(marker))
   return {
     isOnline: !isOffline,
     label: isOffline ? 'Offline' : 'Online',
@@ -128,8 +124,8 @@ export function resolveMapHealthState(rawStatus: string, isOnline: boolean, batt
     return 'on_battery'
   }
 
-  const warningMarkers = ['OVER', 'OVERLOAD', 'BYPASS', 'TRIM', 'BOOST', 'CAL', 'REPLACEBATT', 'CHRG']
-  if (warningMarkers.some((marker) => normalized.includes(marker)) || (batteryValue !== null && batteryValue <= 30)) {
+  const warningMarkers = ['OVER', 'BYPASS', 'TRIM', 'BOOST', 'CAL', 'ALARM', 'OFF']
+  if (warningMarkers.some((marker) => markers.has(marker)) || (batteryValue !== null && batteryValue <= 30)) {
     return 'warning'
   }
 

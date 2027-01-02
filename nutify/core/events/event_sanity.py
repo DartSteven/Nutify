@@ -5,23 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from typing import Mapping, Optional
-
-
-def _safe_float(value) -> Optional[float]:
-    if value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    raw = str(value).strip()
-    if not raw:
-        return None
-    cleaned = re.sub(r"[^0-9.+-]", "", raw)
-    if cleaned in {"", ".", "+", "-", "+.", "-."}:
-        return None
-    try:
-        return float(cleaned)
-    except (TypeError, ValueError):
-        return None
+from core.numbers_util import number_in_text
 
 
 def _status_tokens(metrics: Mapping[str, object]) -> set[str]:
@@ -37,8 +21,8 @@ def _status_tokens(metrics: Mapping[str, object]) -> set[str]:
 def _battery_low(metrics: Mapping[str, object], tokens: set[str]) -> bool:
     if {"LB", "LOWBATT"} & tokens:
         return True
-    charge = _safe_float(metrics.get("battery_charge") or metrics.get("battery.charge"))
-    low = _safe_float(metrics.get("battery_charge_low") or metrics.get("battery.charge.low"))
+    charge = number_in_text(metrics.get("battery_charge") or metrics.get("battery.charge"))
+    low = number_in_text(metrics.get("battery_charge_low") or metrics.get("battery.charge.low"))
     return charge is not None and low is not None and charge <= low
 
 

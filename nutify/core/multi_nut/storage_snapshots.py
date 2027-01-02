@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import threading
 import time
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
 import pytz
-from sqlalchemy.orm import declarative_base
 
 from core.db.ups import db
 from core.logger import system_logger as logger
@@ -21,6 +19,7 @@ from .storage_core import (
     utc_now,
 )
 from .rollups import ensure_rollup_storage_support, update_rollups_after_snapshot
+from core.numbers_util import to_float
 
 
 CANONICAL_FLOAT_FIELDS = (
@@ -76,20 +75,6 @@ PROFILE_TEXT_FIELDS = (
 
 _PROFILE_CACHE: Dict[int, tuple[float, Dict[str, object]]] = {}
 _PROFILE_CACHE_TTL = 30.0
-
-
-_external_lock = threading.Lock()
-_external_engines: Dict[str, object] = {}
-_external_sessionmakers: Dict[str, object] = {}
-
-ExternalBase = declarative_base()
-
-
-def _safe_float(value):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _safe_text(value):
@@ -217,7 +202,7 @@ def _snapshot_row_kwargs(
     }
 
     for field_name in CANONICAL_FLOAT_FIELDS:
-        kwargs[field_name] = _safe_float(metrics.get(field_name))
+        kwargs[field_name] = to_float(metrics.get(field_name))
     for field_name in CANONICAL_TEXT_FIELDS:
         if field_name in PROFILE_TEXT_FIELDS:
             kwargs[field_name] = None
@@ -227,14 +212,12 @@ def _snapshot_row_kwargs(
     return kwargs
 
 
-def should_poll_target(policy, now_utc: datetime) -> bool:
+def should_poll_target(policy, now_utc: datetime, last_polled_at: Optional[datetime] = None) -> bool:
     """Decide if target should be polled on this cycle."""
-    if not policy:
-        return True
-    if not policy.last_polled_at:
+    last_polled_at = last_polled_at or (policy.last_polled_at if policy else None)
+    if not policy or not last_polled_at:
         return True
 
-    last_polled_at = policy.last_polled_at
     if isinstance(last_polled_at, datetime) and last_polled_at.tzinfo is None:
         last_polled_at = pytz.UTC.localize(last_polled_at)
 
@@ -308,6 +291,13 @@ def _prune_main_db_data(target_id: int, retention_days: int):
     Data.query.filter(
         Data.target_id == target_id,
         Data.timestamp_utc < cutoff,
+    ).delete(synchronize_session=False)
+    # Hours and longer periods stay: they are small and keep the long charts.
+    Rollup = _model_space().UPSMonitorRollup
+    Rollup.query.filter(
+        Rollup.target_id == target_id,
+        Rollup.granularity == 'minute',
+        Rollup.bucket_start_utc < cutoff,
     ).delete(synchronize_session=False)
 
 

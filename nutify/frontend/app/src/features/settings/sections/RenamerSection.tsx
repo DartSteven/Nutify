@@ -130,17 +130,12 @@ export function RenamerSection() {
   }
 
   const handleAutofill = () => {
-    let updatedRows = 0
-    setRows((currentRows) =>
-      currentRows.map((row) => {
-        if (!row.suggested_source || row.selected_source === row.suggested_source) {
-          return row
-        }
-        updatedRows += 1
-        return { ...row, selected_source: row.suggested_source, manual_source: '', status: 'suggested' }
-      }),
-    )
-    showAlert(`Applied ${updatedRows} suggested mappings`, 'success')
+    const isChanged = (row: (typeof rows)[number]) =>
+      Boolean(row.suggested_source) && row.selected_source !== row.suggested_source
+    setRows(rows.map((row) => (
+      isChanged(row) ? { ...row, selected_source: row.suggested_source, manual_source: '', status: 'suggested' } : row
+    )))
+    showAlert(`Applied ${rows.filter(isChanged).length} suggested mappings`, 'success')
   }
 
   const handleSaveMappings = async () => {

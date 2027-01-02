@@ -22,6 +22,7 @@ export const DEFAULT_MAIL_FORM: MailFormState = {
   renderMode: 'graphic',
   useTls: false,
   useStarttls: false,
+  enabled: true,
 }
 
 export const DEFAULT_SCHEDULE_FORM: ScheduleFormState = {
@@ -33,6 +34,7 @@ export const DEFAULT_SCHEDULE_FORM: ScheduleFormState = {
   rangeFromDate: '',
   rangeToDate: '',
   mailConfigId: '',
+  enabled: true,
 }
 
 export const REPORT_TYPE_OPTIONS = [
@@ -49,6 +51,10 @@ export const PERIOD_TYPE_OPTIONS = [
   { value: 'last_week', label: 'Last 7 Days' },
   { value: 'last_month', label: 'Last 30 Days' },
   { value: 'last_year', label: 'Last 12 Months' },
+  { value: 'daily', label: 'Since Yesterday' },
+  { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
+  { value: 'yearly', label: 'Yearly' },
   { value: 'range', label: 'Select Range' },
 ]
 

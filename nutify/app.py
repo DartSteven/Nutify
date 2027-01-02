@@ -116,9 +116,9 @@ from core.socket_config import socketio_server_options
 import datetime
 import sys
 import threading
+from collections import deque
 import time
 from flask_talisman import Talisman
-from sqlalchemy import inspect
 
 # Import the new NUT config module
 from core.nut_config import check_nut_config_files
@@ -169,7 +169,10 @@ from core.logger import system_logger
 from core.logger import system_logger as logger
 from werkzeug.serving import WSGIRequestHandler
 from core.template_loader import configure_template_loader
+from core.auth import lock_setup
 from core.auth.api_guard import register_api_request_guard
+from core.auth.browser_security import CONTENT_SECURITY_POLICY, init_browser_security
+from core.db.sqlite_backup import database_has_accounts
 
 RUNTIME_STATUS_HEALTHY = 'healthy'
 RUNTIME_STATUS_DEGRADED = 'degraded'
@@ -248,6 +251,8 @@ if is_fully_configured:
     except Exception as e:
         logger.error(f"❌ Cannot initialize server_name from database: {str(e)}")
         is_fully_configured = False  # If we can't get the server name, fall back to setup mode
+        if database_has_accounts(os.path.join(INSTANCE_PATH, DB_NAME)):
+            lock_setup()
         set_app_runtime_state(
             RUNTIME_STATUS_UNCONFIGURED,
             f"Initial setup metadata could not be loaded: {str(e)}"
@@ -323,7 +328,8 @@ else:
     logger.warning("⚠️ SECRET_KEY must be set in environment variables or docker-compose.yaml")
     logger.warning("⚠️ Encryption features will be disabled until SECRET_KEY is properly set")
 
-app.events_log = []
+app.events_log = deque(maxlen=200)
+init_browser_security(app)
 
 # Initialize baseline auth/session security for both setup and full runtime.
 try:
@@ -411,7 +417,8 @@ def inject_multi_nut_state():
 # Talisman configuration
 Talisman(app, 
     force_https=SSL_ENABLED,
-    content_security_policy=None
+    content_security_policy=CONTENT_SECURITY_POLICY,
+    session_cookie_secure=SSL_ENABLED,
 )
 
 # Define a function to ensure database permissions (only used when fully configured)
@@ -448,16 +455,16 @@ def ensure_database_permissions():
                         logger.info("Changed database ownership to nut:nut")
                     
                     # Fix permissions if needed (664 = rw-rw-r--)
-                    if (mode & 0o777) != 0o664:
-                        os.chmod(db_path, 0o664)
-                        logger.info("Changed database permissions to 664")
+                    if (mode & 0o777) != 0o660:
+                        os.chmod(db_path, 0o660)
+                        logger.info("Changed database permissions to 660")
                     
                     # Also check for SQLite journal files
                     for ext in ["-journal", "-wal", "-shm"]:
                         journal_file = f"{db_path}{ext}"
                         if os.path.exists(journal_file):
                             os.chown(journal_file, nut_uid, nut_gid)
-                            os.chmod(journal_file, 0o664)
+                            os.chmod(journal_file, 0o660)
                             logger.info(f"Fixed permissions for {journal_file}")
                     
                 except (KeyError, PermissionError) as e:
@@ -466,8 +473,8 @@ def ensure_database_permissions():
             except ImportError:
                 # pwd/grp modules not available (non-Unix OS), just try chmod
                 try:
-                    os.chmod(db_path, 0o664)
-                    logger.info("Set database permissions to 664 (owner unchanged)")
+                    os.chmod(db_path, 0o660)
+                    logger.info("Set database permissions to 660 (owner unchanged)")
                 except Exception as e:
                     logger.warning(f"Failed to set database permissions: {str(e)}")
         else:
@@ -675,13 +682,6 @@ if is_fully_configured:
         """Thread for UPS data polling"""
         failures = 0
         
-        # Import the internal checker to monitor UPS connection
-        from core.db.internal_checker import start_connection_monitoring
-        
-        # Start connection monitoring
-        start_connection_monitoring()
-        logger.info("🔄 UPS connection monitoring started for polling thread")
-
         def _read_polling_interval_seconds():
             """Read polling interval from VariableConfig with safe fallback."""
             try:
@@ -745,6 +745,9 @@ def init_app():
                 )
                 logger.info("=" * 60)
                 return
+
+            # From here on a missing account table means a fault, never a first run.
+            lock_setup()
             
             # ======== INITIALIZE APPLICATION TIMEZONE ========
             logger.info("")
@@ -889,33 +892,7 @@ def init_app():
             from core.db.initializer import init_database
             from core.db.model_classes import register_models_for_global_access
             
-            # Check if database file exists, if not or if it's empty, recreate it
-            db_path = os.path.join(INSTANCE_PATH, DB_NAME)
-            db_needs_init = not os.path.exists(db_path) or os.path.getsize(db_path) == 0
-            
-            if db_needs_init:
-                logger.info("🔄 Database file not found or empty. Creating new database...")
-            else:
-                logger.info("🔍 Checking database integrity...")
-                try:
-                    # Check if tables exist by doing a simple query
-                    with db.engine.connect():
-                        # Use Inspector to check if the table exists - pure ORM approach
-                        inspector = inspect(db.engine)
-                        tables_check = 'ups_variables_upscmd' in inspector.get_table_names()
-                        if not tables_check:
-                            logger.warning("⚠️ Required tables missing in database. Recreating...")
-                            db_needs_init = True
-                except Exception as e:
-                    logger.warning(f"⚠️ Database check failed: {str(e)}. Will reinitialize database.")
-                    db_needs_init = True
-            
-            # Initialize or reinitialize database if needed
-            if db_needs_init:
-                logger.info("🔄 (Re)initializing database...")
-                db.drop_all()  # Remove any partial tables if they exist
-                db.create_all()  # Create all tables from scratch
-            
+            # Missing tables and columns are created; existing data is never dropped.
             db_init_success = init_database(app, db)
             if not db_init_success:
                 logger.error("❌ Database initialization failed!")
@@ -1018,20 +995,6 @@ def init_app():
             logger.info("=====            APPLICATION SERVICES PHASE           =====")
             logger.info("=" * 60)
             
-            # Explicitly load the encryption key first for mail and other components that need it
-            try:
-                from core.mail import load_encryption_key
-                
-                # Try loading the encryption key now that app is fully initialized
-                if load_encryption_key():
-                    logger.info("✅ Secret key loaded successfully for encryption")
-                else:
-                    logger.warning("⚠️ SECRET_KEY not found in environment - encryption features will be DISABLED")
-                    logger.warning("⚠️ Set SECRET_KEY in environment variables or docker-compose.yaml to enable encryption")
-            except Exception as key_error:
-                logger.error(f"❌ Error loading encryption key: {str(key_error)}")
-                logger.warning("⚠️ Encryption features will be DISABLED")
-
             # Initialize mail models explicitly after database initialization is complete
             logger.info("📧 Initializing mail models...")
             from core.mail import init_mail_models
@@ -1045,50 +1008,14 @@ def init_app():
             # are initialized during database initialization in initializer.py
             logger.info("📧 Mail and notification systems ready")
             
-            # Initialize Ntfy model
-            logger.info("📱 Initializing Ntfy module...")
-            from core.extranotifs.ntfy import get_ntfy_model
-            # Get the NtfyConfig model from db.ModelClasses
-            get_ntfy_model()
-            
-            # Register Ntfy blueprint
-            from core.extranotifs.ntfy.routes import create_blueprint
-            ntfy_bp = create_blueprint()
-            app.register_blueprint(ntfy_bp)
-
-            # Initialize Telegram model
-            logger.info("✈️ Initializing Telegram module...")
-            from core.extranotifs.telegram import get_telegram_model
-            # Get the TelegramConfig model from db.ModelClasses
-            get_telegram_model()
-
-            # Register Telegram blueprint
+            # Register the notification providers
+            from core.extranotifs.ntfy.routes import create_blueprint as create_ntfy_blueprint
             from core.extranotifs.telegram.routes import create_blueprint as create_telegram_blueprint
-            telegram_bp = create_telegram_blueprint()
-            app.register_blueprint(telegram_bp)
-            
-            # Initialize Webhook model
-            logger.info("🌐 Initializing Webhook module...")
-            from core.extranotifs.webhook import get_webhook_model
-            # Get the WebhookConfig model from db.ModelClasses
-            get_webhook_model()
-            
-            # Register Webhook blueprint
-            try:
-                from core.extranotifs.webhook.routes import create_blueprint
-                webhook_bp = create_blueprint()
-                app.register_blueprint(webhook_bp)
-                logger.info("✅ Webhook blueprint registered successfully")
-                
-                # Explicitly load webhook configurations to ensure persistence
-                from core.extranotifs.webhook import load_webhook_configurations
-                if load_webhook_configurations():
-                    logger.info("✅ Webhook configurations loaded successfully")
-                else:
-                    logger.warning("⚠️ No webhook configurations found or failed to load")
-            except ImportError:
-                logger.warning("⚠️ Webhook module not available")
-            
+            from core.extranotifs.webhook.routes import create_blueprint as create_webhook_blueprint
+            for create_provider in (create_ntfy_blueprint, create_telegram_blueprint, create_webhook_blueprint):
+                app.register_blueprint(create_provider())
+            logger.info("✅ Notification providers registered")
+
             # ======== INITIALIZE CACHE WEBSOCKET ========
             logger.info("📡 Initializing Cache WebSocket...")
             from core.db.ups import init_websocket
@@ -1131,10 +1058,6 @@ def init_app():
                 'ntfy': replay_ntfy, 'telegram': replay_telegram,
                 'webhook': replay_webhook, 'mail': replay_mail,
             })
-            
-            # Verify schedulers loaded
-            jobs = scheduler.get_scheduled_jobs()
-            logger.info(f"📊 Loaded {len(jobs)} scheduled jobs")
             
             # Start polling thread
             logger.info("🔄 Starting UPS data polling thread...")

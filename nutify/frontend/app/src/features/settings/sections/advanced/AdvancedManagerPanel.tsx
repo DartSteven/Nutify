@@ -348,6 +348,25 @@ export function AdvancedManagerPanel({
                     <option value="INR">INR</option>
                   </select>
                 </div>
+                <div className="options_mail_form_group">
+                  <label htmlFor="multi_notify_scope"><i className="fas fa-bell" /> Event Notifications</label>
+                  <select
+                    id="multi_notify_scope"
+                    className="options_input"
+                    value={targetForm.notify_scope}
+                    onChange={(event) =>
+                      onTargetFormChange((prev) => ({ ...prev, notify_scope: event.target.value as TargetForm['notify_scope'] }))
+                    }
+                  >
+                    <option value="global">All enabled channels</option>
+                    <option value="mail">Email only</option>
+                    <option value="ntfy">Ntfy only</option>
+                    <option value="telegram">Telegram only</option>
+                    <option value="webhook">Webhook only</option>
+                    <option value="webpush">Web Push only</option>
+                    <option value="none">No notifications</option>
+                  </select>
+                </div>
               </div>
               <div className="card_subtitle" style={{ marginTop: '-4px', marginBottom: '2px' }}>
                 Database strategy is currently shared-only. Advanced strategy controls will be added in a future update.

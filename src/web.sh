@@ -74,10 +74,10 @@ start_web_app() {
     # Start the application
     if [ "$ENABLE_LOG_STARTUP" = "Y" ]; then
         startup_log "Starting web application as $web_user..."
-        cd "$APP_DIR" && "${web_command[@]}" &
+        (cd "$APP_DIR" && exec "${web_command[@]}") &
     else
-        # No echo message here, start silently
-        cd "$APP_DIR" && "${web_command[@]}" > /dev/null 2>&1 &
+        # Errors stay visible even without the startup log
+        (cd "$APP_DIR" && exec "${web_command[@]}" > /dev/null) &
     fi
     
     APP_PID=$!

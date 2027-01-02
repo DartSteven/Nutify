@@ -142,7 +142,29 @@ monitor_services() {
             fi
         fi
         
-        # Sleep for a while before checking again
-        sleep 60
+        # Waiting on a background sleep lets a stop signal be handled at once.
+        sleep 60 &
+        wait $!
     done
-} 
+}
+
+# Stop the web application and the NUT programs when the container stops
+stop_services() {
+    trap '' INT TERM
+    startup_log "Stop requested, stopping services..."
+
+    [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null
+    upsmon -c stop >/dev/null 2>&1
+    upsd -c stop >/dev/null 2>&1
+    upsdrvctl stop >/dev/null 2>&1
+
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        kill -0 "$APP_PID" 2>/dev/null || break
+        sleep 1
+    done
+    kill -9 "$APP_PID" 2>/dev/null
+
+    rm -f "$PID_FILE" "$APP_PID_FILE"
+    exit 0
+}

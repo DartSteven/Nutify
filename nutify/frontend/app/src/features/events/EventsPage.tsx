@@ -4,25 +4,25 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { confirmAction, showAlert } from '../../i18n/translate'
-import { withTarget } from '../../lib/api/client'
+import { confirmAction, showAlert, t } from '../../i18n/translate'
+import { acknowledgeEvents, deleteEvents, searchEvents } from '../../lib/api/events'
 import { getVariableConfig } from '../../lib/api/settings'
 import { useAppStore } from '../../store/appStore'
 import {
-  buildStats,
   EVENT_TYPE_LABELS,
   formatDateTime,
+  formatDuration,
   formatEventType,
   getEventDurationLabel,
-  normalizeRows,
-  parseDate,
-  type EventsApiRow,
+  matchingEventTypes,
   type NotificationPermission,
-  type StatsSnapshot,
 } from './helpers'
+
+const PAGE_SIZE = 50
+const TIME_RANGE_HOURS: Record<string, number | null> = { '24h': 24, '7d': 168, '30d': 720, all: null }
 
 function notify(message: string, type: 'success' | 'error' | 'warning' | 'info') {
   const notifyFn = (window as Window & { notify?: (text: string, level: string, timeout?: number) => void }).notify
@@ -38,6 +38,7 @@ function notify(message: string, type: 'success' | 'error' | 'warning' | 'info')
 export function EventsPage() {
   const bootstrapTimezone = useAppStore((state) => state.bootstrap?.timezone ?? 'UTC')
   const activeTargetId = useAppStore((state) => state.activeTargetId)
+  const isAdmin = useAppStore((state) => Boolean(state.bootstrap?.settings?.is_admin))
 
   const { data: variableConfig } = useQuery({
     queryKey: ['events', 'variable-config', activeTargetId],
@@ -51,210 +52,94 @@ export function EventsPage() {
     return scopedTimezone || bootstrapTimezone
   }, [bootstrapTimezone, variableConfig?.timezone])
 
-  const [eventsData, setEventsData] = useState<EventsApiRow[]>([])
+  const queryClient = useQueryClient()
   const [eventTypeFilter, setEventTypeFilter] = useState('all')
   const [timeFilter, setTimeFilter] = useState('24h')
   const [searchValue, setSearchValue] = useState('')
+  const [page, setPage] = useState(0)
   const [selectedEventIds, setSelectedEventIds] = useState<number[]>([])
-  const [stats, setStats] = useState<StatsSnapshot>({
-    totalEvents: 0,
-    todayEvents: 0,
-    batteryTimeLabel: '0m 0s',
-    lastEventLabel: '-',
-  })
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(
     typeof Notification !== 'undefined' ? Notification.permission : 'default',
   )
   const notificationsEnabled = notificationPermission === 'granted'
 
-  const updateEventsTable = useCallback(async () => {
-    try {
-      const response = await fetch(withTarget('/api/table/events?rows=50', activeTargetId), {
-        credentials: 'same-origin',
-      })
-
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
-      }
-
-      const payload = (await response.json()) as unknown
-      const rows = normalizeRows(payload)
-      setEventsData(rows)
-      setStats(buildStats(rows, timezone))
-    } catch {
-      notify('Error loading events', 'error')
+  const types = useMemo(() => {
+    const byType = eventTypeFilter === 'all' ? null : [eventTypeFilter]
+    if (!searchValue.trim()) {
+      return byType ?? []
     }
-  }, [activeTargetId, timezone])
+    const found = matchingEventTypes(searchValue).filter((code) => !byType || byType.includes(code))
+    // An empty list means "every type", so a search without results asks for a code that does not exist.
+    return found.length > 0 ? found : ['NONE']
+  }, [eventTypeFilter, searchValue])
+  const filters = { types, hours: TIME_RANGE_HOURS[timeFilter], offset: page * PAGE_SIZE, limit: PAGE_SIZE }
 
-  useEffect(() => {
-    void updateEventsTable()
-    const timer = window.setInterval(() => void updateEventsTable(), 30_000)
-    return () => {
-      window.clearInterval(timer)
-    }
-  }, [updateEventsTable])
+  const eventsQuery = useQuery({
+    queryKey: ['events', 'search', activeTargetId, filters],
+    queryFn: () => searchEvents(filters, activeTargetId),
+    refetchInterval: 30_000,
+    placeholderData: keepPreviousData,
+  })
+  const rows = eventsQuery.data?.rows ?? []
+  const stats = eventsQuery.data?.stats
+  const total = eventsQuery.data?.total ?? 0
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
-  const filteredEvents = useMemo(() => {
-    const searchText = searchValue.trim().toLowerCase()
-    const now = Date.now()
-    let minTimestamp = 0
-
-    if (timeFilter === '1h') {
-      minTimestamp = now - 60 * 60 * 1000
-    } else if (timeFilter === '24h') {
-      minTimestamp = now - 24 * 60 * 60 * 1000
-    } else if (timeFilter === '7d') {
-      minTimestamp = now - 7 * 24 * 60 * 60 * 1000
-    } else if (timeFilter === '30d') {
-      minTimestamp = now - 30 * 24 * 60 * 60 * 1000
-    }
-
-    return eventsData.filter((eventRow) => {
-      if (eventTypeFilter !== 'all' && eventRow.event_type !== eventTypeFilter) {
-        return false
+  const changeMutation = useMutation({
+    mutationFn: ({ action, ids }: { action: 'acknowledge' | 'delete'; ids: number[] }) =>
+      action === 'delete' ? deleteEvents(ids, activeTargetId) : acknowledgeEvents(ids, activeTargetId),
+    onSuccess: async (_result, { action, ids }) => {
+      setSelectedEventIds((previous) => previous.filter((id) => !ids.includes(id)))
+      if (action === 'delete' && ids.length >= rows.length) {
+        setPage((current) => Math.max(0, current - 1))
       }
+      await queryClient.invalidateQueries({ queryKey: ['events', 'search'] })
+      notify(t(action === 'delete' ? 'Events deleted successfully' : 'Events updated successfully'), 'success')
+    },
+    onError: (error: unknown) => {
+      notify(error instanceof Error ? error.message : t('Error updating events'), 'error')
+    },
+  })
 
-      const startDate = parseDate(eventRow.timestamp_utc_begin)
-      if (minTimestamp > 0 && startDate && startDate.getTime() < minTimestamp) {
-        return false
-      }
+  const updateFilter = (apply: () => void) => {
+    apply()
+    setPage(0)
+    setSelectedEventIds([])
+  }
 
-      if (!searchText) {
-        return true
-      }
-
-      const haystack = `${eventRow.event_type} ${formatEventType(eventRow.event_type)}`.toLowerCase()
-      return haystack.includes(searchText)
-    })
-  }, [eventTypeFilter, eventsData, searchValue, timeFilter])
-
-  const allFilteredSelected =
-    filteredEvents.length > 0 && filteredEvents.every((row) => selectedEventIds.includes(row.id))
+  const allRowsSelected = rows.length > 0 && rows.every((row) => selectedEventIds.includes(row.id))
 
   const toggleSelectAll = (checked: boolean) => {
-    if (checked) {
-      const merged = new Set([...selectedEventIds, ...filteredEvents.map((row) => row.id)])
-      setSelectedEventIds(Array.from(merged))
-      return
-    }
-    const filteredIds = new Set(filteredEvents.map((row) => row.id))
-    setSelectedEventIds((previous) => previous.filter((id) => !filteredIds.has(id)))
+    const pageIds = rows.map((row) => row.id)
+    setSelectedEventIds((previous) => {
+      const others = previous.filter((id) => !pageIds.includes(id))
+      return checked ? [...others, ...pageIds] : others
+    })
   }
 
   const toggleRowSelection = (rowId: number, checked: boolean) => {
     setSelectedEventIds((previous) => {
-      if (checked) {
-        return previous.includes(rowId) ? previous : [...previous, rowId]
-      }
-      return previous.filter((id) => id !== rowId)
+      const others = previous.filter((id) => id !== rowId)
+      return checked ? [...others, rowId] : others
     })
   }
 
-  const acknowledgeEvent = async (eventId: number) => {
-    try {
-      const response = await fetch(withTarget(`/api/events/acknowledge/${eventId}`, activeTargetId), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-      })
-      const payload = (await response.json()) as { success?: boolean; message?: string }
-      if (!response.ok || payload.success === false) {
-        throw new Error(payload.message ?? `HTTP ${response.status}`)
-      }
-      await updateEventsTable()
-      notify('Event updated successfully', 'success')
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error updating event status'
-      notify(message, 'error')
+  const acknowledge = (ids: number[]) => {
+    if (ids.length === 0) {
+      notify(t('Select at least one event'), 'warning')
+      return
     }
+    changeMutation.mutate({ action: 'acknowledge', ids })
   }
 
-  const deleteEvent = async (eventId: number) => {
-    if (!confirmAction('Are you sure you want to delete this event?')) {
+  const remove = (ids: number[], question: string) => {
+    if (ids.length === 0) {
+      notify(t('Select at least one event'), 'warning')
       return
     }
-    try {
-      const response = await fetch(withTarget(`/api/events/delete/${eventId}`, activeTargetId), {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-      })
-      const payload = (await response.json()) as { success?: boolean; message?: string }
-      if (!response.ok || payload.success === false) {
-        throw new Error(payload.message ?? `HTTP ${response.status}`)
-      }
-      await updateEventsTable()
-      notify('Event deleted successfully', 'success')
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error deleting event'
-      notify(message, 'error')
+    if (confirmAction(question)) {
+      changeMutation.mutate({ action: 'delete', ids })
     }
-  }
-
-  const acknowledgeSelectedEvents = async () => {
-    if (selectedEventIds.length === 0) {
-      notify('Select at least one event', 'warning')
-      return
-    }
-    try {
-      const response = await fetch(withTarget('/api/events/acknowledge/bulk', activeTargetId), {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event_ids: selectedEventIds }),
-      })
-      const payload = (await response.json()) as { success?: boolean; message?: string }
-      if (!response.ok || payload.success === false) {
-        throw new Error(payload.message ?? `HTTP ${response.status}`)
-      }
-      setSelectedEventIds([])
-      await updateEventsTable()
-      notify('Events updated successfully', 'success')
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error updating events'
-      notify(message, 'error')
-    }
-  }
-
-  const deleteSelectedEvents = async () => {
-    if (selectedEventIds.length === 0) {
-      notify('Select at least one event', 'warning')
-      return
-    }
-    if (!confirmAction('Are you sure you want to delete the selected events?')) {
-      return
-    }
-    try {
-      const response = await fetch(withTarget('/api/events/delete/bulk', activeTargetId), {
-        method: 'DELETE',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ event_ids: selectedEventIds }),
-      })
-      const payload = (await response.json()) as { success?: boolean; message?: string }
-      if (!response.ok || payload.success === false) {
-        throw new Error(payload.message ?? `HTTP ${response.status}`)
-      }
-      setSelectedEventIds([])
-      await updateEventsTable()
-      notify('Events deleted successfully', 'success')
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error deleting events'
-      notify(message, 'error')
-    }
-  }
-
-  const clearAllStats = () => {
-    if (!confirmAction('Are you sure you want to reset the statistics counters?')) {
-      return
-    }
-    setStats({
-      totalEvents: 0,
-      todayEvents: 0,
-      batteryTimeLabel: '0m 0s',
-      lastEventLabel: '-',
-    })
-    notify('Statistics reset successfully', 'success')
   }
 
   const requestNotificationPermission = async () => {
@@ -302,10 +187,6 @@ export function EventsPage() {
               ? ' Notifications'
               : ` Notifications ${notificationsEnabled ? 'On' : 'Off'}`}
           </button>
-          <button id="clearEvents" className="options_btn options_btn_secondary" type="button" onClick={clearAllStats}>
-            <i className="fas fa-trash" />
-            Clear All
-          </button>
         </div>
       </div>
 
@@ -319,7 +200,7 @@ export function EventsPage() {
               <span className="stat-label">Total Events</span>
             </div>
             <span id="totalEvents" className="stat-value">
-              {stats.totalEvents}
+              {stats?.total ?? '–'}
             </span>
           </div>
         </div>
@@ -332,7 +213,7 @@ export function EventsPage() {
               <span className="stat-label">Today's Events</span>
             </div>
             <span id="todayEvents" className="stat-value">
-              {stats.todayEvents}
+              {stats?.today ?? '–'}
             </span>
           </div>
         </div>
@@ -345,7 +226,7 @@ export function EventsPage() {
               <span className="stat-label">Battery Time</span>
             </div>
             <span id="batteryTime" className="stat-value">
-              {stats.batteryTimeLabel}
+              {stats ? formatDuration(stats.battery_seconds) : '–'}
             </span>
           </div>
         </div>
@@ -358,7 +239,7 @@ export function EventsPage() {
               <span className="stat-label">Last Event</span>
             </div>
             <span id="lastEvent" className="stat-value">
-              {stats.lastEventLabel}
+              {stats?.last_event_type ? formatEventType(stats.last_event_type) : '–'}
             </span>
           </div>
         </div>
@@ -367,7 +248,7 @@ export function EventsPage() {
       <div className="events_filters">
         <div className="events_filter_group">
           <label htmlFor="eventTypeFilter">Event Type</label>
-          <select id="eventTypeFilter" value={eventTypeFilter} onChange={(event) => setEventTypeFilter(event.target.value)}>
+          <select id="eventTypeFilter" value={eventTypeFilter} onChange={(event) => updateFilter(() => setEventTypeFilter(event.target.value))}>
             <option value="all">All Types</option>
             {Object.entries(EVENT_TYPE_LABELS).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
@@ -376,7 +257,7 @@ export function EventsPage() {
         </div>
         <div className="events_filter_group">
           <label htmlFor="timeFilter">Time Range</label>
-          <select id="timeFilter" value={timeFilter} onChange={(event) => setTimeFilter(event.target.value)}>
+          <select id="timeFilter" value={timeFilter} onChange={(event) => updateFilter(() => setTimeFilter(event.target.value))}>
             <option value="24h">Last 24 Hours</option>
             <option value="7d">Last 7 Days</option>
             <option value="30d">Last 30 Days</option>
@@ -390,20 +271,22 @@ export function EventsPage() {
             type="text"
             placeholder="Search events..."
             value={searchValue}
-            onChange={(event) => setSearchValue(event.target.value)}
+            onChange={(event) => updateFilter(() => setSearchValue(event.target.value))}
           />
         </div>
       </div>
 
       <div className="events_actions" style={{ marginTop: '1rem' }}>
-        <button id="acknowledgeSelectedBtn" className="options_btn options_btn_primary" type="button" onClick={() => void acknowledgeSelectedEvents()}>
+        <button id="acknowledgeSelectedBtn" className="options_btn options_btn_primary" type="button" disabled={changeMutation.isPending} onClick={() => acknowledge(selectedEventIds)}>
           <i className="fas fa-check" />
           Mark Selected as Seen
         </button>
-        <button id="deleteSelectedBtn" className="options_btn options_btn_secondary" type="button" onClick={() => void deleteSelectedEvents()}>
-          <i className="fas fa-trash" />
-          Delete Selected
-        </button>
+        {isAdmin ? (
+          <button id="deleteSelectedBtn" className="options_btn options_btn_secondary" type="button" disabled={changeMutation.isPending} onClick={() => remove(selectedEventIds, 'Are you sure you want to delete the selected events?')}>
+            <i className="fas fa-trash" />
+            Delete Selected
+          </button>
+        ) : null}
       </div>
 
       <div className="events_table_container">
@@ -411,7 +294,7 @@ export function EventsPage() {
           <thead>
             <tr>
               <th>
-                <input id="selectAll" type="checkbox" checked={allFilteredSelected} onChange={(event) => toggleSelectAll(event.target.checked)} />
+                <input id="selectAll" type="checkbox" checked={allRowsSelected} onChange={(event) => toggleSelectAll(event.target.checked)} />
               </th>
               <th>Time</th>
               <th>Event</th>
@@ -421,12 +304,12 @@ export function EventsPage() {
             </tr>
           </thead>
           <tbody id="eventsTableBody">
-            {filteredEvents.length === 0 ? (
+            {rows.length === 0 ? (
               <tr>
-                <td className="events_empty" colSpan={6}>No events in this period</td>
+                <td className="events_empty" colSpan={6}>{eventsQuery.isError ? 'Error loading events' : eventsQuery.isPending ? 'Loading events...' : 'No events in this period'}</td>
               </tr>
             ) : null}
-            {filteredEvents.map((row) => (
+            {rows.map((row) => (
               <tr key={row.id}>
                 <td>
                   <input
@@ -448,13 +331,15 @@ export function EventsPage() {
                 <td>
                   <div className="event_actions">
                     {!row.acknowledged ? (
-                      <button className="event_action_btn" type="button" onClick={() => void acknowledgeEvent(row.id)}>
+                      <button className="event_action_btn" type="button" onClick={() => acknowledge([row.id])}>
                         <i className="fas fa-check" />
                       </button>
                     ) : null}
-                    <button className="event_action_btn" type="button" onClick={() => void deleteEvent(row.id)}>
-                      <i className="fas fa-trash" />
-                    </button>
+                    {isAdmin ? (
+                      <button className="event_action_btn" type="button" onClick={() => remove([row.id], 'Are you sure you want to delete this event?')}>
+                        <i className="fas fa-trash" />
+                      </button>
+                    ) : null}
                   </div>
                 </td>
               </tr>
@@ -462,6 +347,17 @@ export function EventsPage() {
           </tbody>
         </table>
       </div>
+      {total > PAGE_SIZE ? (
+        <div className="events_actions" style={{ marginTop: '1rem' }}>
+          <button className="options_btn options_btn_secondary" type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+            <i className="fas fa-chevron-left" /> Newer
+          </button>
+          <span>{page + 1} / {pageCount}</span>
+          <button className="options_btn options_btn_secondary" type="button" disabled={page + 1 >= pageCount} onClick={() => setPage(page + 1)}>
+            Older <i className="fas fa-chevron-right" />
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

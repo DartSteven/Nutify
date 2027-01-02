@@ -68,7 +68,7 @@ def init_auth_security(app, auth_logger=None):
             return None
         if request.blueprint != 'auth':
             return None
-        # Keep API compatibility: do not enforce CSRF on JSON auth APIs yet.
+        # The JSON APIs are covered by the origin check of browser_security.
         if request.path.startswith('/auth/api/'):
             return None
         if csrf:

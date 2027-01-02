@@ -16,6 +16,7 @@ from . import (
     is_auth_disabled,
     require_admin
 )
+from .api_policy import DELEGABLE_TABS
 from .security import rate_limit
 from .oidc import is_auto_redirect
 from .proxy_auth import logout_destination, register_proxy_routes
@@ -27,6 +28,16 @@ from core.logger import web_logger as logger
 
 # Create blueprint
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
+
+def _internal_path(value):
+    """Return a path of this site, or None for anything that could leave it."""
+    path = str(value or '')
+    if not path.startswith('/') or path.startswith('//') or '\\' in path:
+        return None
+    if any(ord(character) < 32 for character in path):
+        return None
+    return path
+
 
 @auth_bp.route('/login', methods=['GET', 'POST'])
 @rate_limit('10 per minute', methods=['POST'])
@@ -56,8 +67,7 @@ def login():
         
         if login_user(username, password):
             logger.info(f"🔐 Successful login for user: {username}")
-            next_page = request.args.get('next')
-            return redirect(next_page) if next_page else redirect(url_for('index'))
+            return redirect(_internal_path(request.args.get('next')) or url_for('index'))
         else:
             flash('Invalid username or password', 'error')
             logger.warning(f"🔐 Failed login attempt for user: {username}")
@@ -143,7 +153,7 @@ def admin():
         return redirect(url_for('index'))
     # Check if user is authenticated
     if not is_authenticated():
-        return redirect(url_for('auth.login', next=request.url))
+        return redirect(url_for('auth.login', next=request.full_path))
     
     current_user = get_current_user()
     
@@ -669,6 +679,9 @@ def api_admin_update_user_role(user_id):
         # Update role
         user.role = new_role
         user.is_admin = (new_role == 'administrator')
+        # Grants stored for the previous role must not survive a role change.
+        user.set_permissions(user.get_default_permissions())
+        user.set_options_tabs(user.get_default_options_tabs())
         
         from core.db.ups import db
         db.session.commit()
@@ -839,10 +852,12 @@ def api_admin_update_user_options_tabs(user_id):
         return jsonify({'error': 'Options tabs must be a dictionary'}), 400
     
     # Validate tab keys
-    valid_tabs = ['email', 'extranotifs', 'webhook', 'powerflow', 'options', 'database', 'log', 'advanced', 'renamer', 'operations', 'admin']
-    for tab in options_tabs.keys():
-        if tab not in valid_tabs:
+    known_tabs = set(DELEGABLE_TABS) | {'advanced', 'admin'}
+    for tab in options_tabs:
+        if tab not in known_tabs:
             return jsonify({'error': f'Invalid options tab: {tab}'}), 400
+    # Advanced and Admin control the host and the accounts: administrators only.
+    options_tabs = {tab: bool(options_tabs.get(tab)) for tab in DELEGABLE_TABS}
     
     try:
         from . import LoginAuth

@@ -12,6 +12,7 @@ import {
   type ScriptActionConfig,
 } from '../../../lib/api/settings'
 import { useAppStore } from '../../../store/appStore'
+import { confirmAction } from '../../../i18n/translate'
 
 type FormState = {
   id: number | null
@@ -47,9 +48,12 @@ export function ScriptActionsSection() {
   }, [activeTargetId, targets])
 
   const load = useCallback(async () => {
-    const payload = await getScriptActions(activeTargetId)
-    const data = Array.isArray(payload.data) ? (payload.data as ScriptActionConfig[]) : []
-    setRows(data)
+    try {
+      const payload = await getScriptActions(activeTargetId)
+      setRows(Array.isArray(payload.data) ? (payload.data as ScriptActionConfig[]) : [])
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not load the script actions')
+    }
   }, [activeTargetId])
 
   useEffect(() => {
@@ -58,10 +62,21 @@ export function ScriptActionsSection() {
 
   const resetForm = () => setForm(EMPTY_FORM)
 
-  const save = async () => {
+  const perform = async (action: () => Promise<string>, failed: string) => {
     setBusy(true)
     setStatus('')
     try {
+      setStatus(await action())
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : failed)
+    } finally {
+      setBusy(false)
+    }
+    await load()
+  }
+
+  const save = () =>
+    perform(async () => {
       const body = {
         name: form.name,
         enabled: form.enabled,
@@ -72,18 +87,34 @@ export function ScriptActionsSection() {
       }
       if (form.id) {
         await updateScriptAction(form.id, body, activeTargetId)
-        setStatus('Script action updated.')
       } else {
         await createScriptAction(body, activeTargetId)
-        setStatus('Script action created.')
       }
       resetForm()
-      await load()
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Save failed')
-    } finally {
-      setBusy(false)
+      return form.id ? 'Script action updated.' : 'Script action created.'
+    }, 'Save failed')
+
+  const runNow = async (row: ScriptActionConfig) => {
+    if (!confirmAction(`Run "${row.name}" now? This is not a simulation: every command in the script is executed.`)) {
+      return
     }
+    await perform(async () => {
+      await testScriptAction(row.id, activeTargetId)
+      return `"${row.name}" was executed.`
+    }, 'The script could not be executed')
+  }
+
+  const remove = async (row: ScriptActionConfig) => {
+    if (!confirmAction(`Delete the script action "${row.name}"?`)) {
+      return
+    }
+    await perform(async () => {
+      await deleteScriptAction(row.id, activeTargetId)
+      if (form.id === row.id) {
+        resetForm()
+      }
+      return 'Script action deleted.'
+    }, 'Delete failed')
   }
 
   return (
@@ -154,10 +185,10 @@ export function ScriptActionsSection() {
                     })}>
                       <i className="fas fa-pen" /> Edit
                     </button>
-                    <button className="options_btn options_btn_secondary" type="button" onClick={async () => { await testScriptAction(row.id, activeTargetId); await load(); setStatus(`Test executed for "${row.name}".`) }}>
-                      <i className="fas fa-play" /> Test
+                    <button className="options_btn options_btn_secondary" type="button" disabled={busy} onClick={() => void runNow(row)}>
+                      <i className="fas fa-play" /> Run Now
                     </button>
-                    <button className="options_btn options_btn_danger" type="button" onClick={async () => { await deleteScriptAction(row.id, activeTargetId); await load(); if (form.id === row.id) resetForm() }}>
+                    <button className="options_btn options_btn_danger" type="button" disabled={busy} onClick={() => void remove(row)}>
                       <i className="fas fa-trash" /> Delete
                     </button>
                   </td>

@@ -4,6 +4,66 @@
 
 <!-- Add verified release notes here before preparing a new version. -->
 
+## Version 0.4.2 (Public Testing, 02/01/2027)
+
+### Before upgrading
+
+* Settings and history are kept. Back up the `Nutify` folder, replace the image, and keep the same `SECRET_KEY`.
+* `GET /api/data/all` now requires sign-in. Set `PUBLIC_UPS_DATA_API=true` if a tool on your network reads it without an account.
+* Users who are not administrators can no longer delete events or change notifications, variables, and formulas unless an administrator grants them that area.
+* The example `docker-compose.yaml` no longer publishes port `3493` or forces public DNS servers. Publish the port only when other machines read this UPS through Nutify.
+* Requests sent by other web sites are refused. Behind a proxy that changes the host name, set `SOCKETIO_ALLOWED_ORIGINS` to the public address of Nutify.
+
+### Data safety
+
+* Updates and checks of the database only add what is missing. They never delete a table, an account, or a setting, and a backup is made first.
+* Starting with a different `SECRET_KEY` no longer deletes mail settings, notifications, and report schedules.
+* Database backups are complete also while Nutify is writing.
+* Repeating the setup keeps every known UPS with its history. A UPS left out of the new setup is disabled, not deleted.
+* Deleting a UPS also removes its events and settings, and a UPS added later never inherits them.
+* Testing a configuration no longer touches the installed one, and an editor that could not load a NUT file can no longer save an empty one over it.
+
+### UPS protection and monitoring
+
+* A network error is no longer treated as an unplugged USB cable, and `upsmon` keeps running while the other NUT services are restarted.
+* A UPS that answers slowly no longer delays the others, and notifications no longer delay the readings.
+* NUT passwords with `#` or spaces are kept as written, and the `primary` role is no longer changed.
+* Serial and other drivers that do not know the `pollfreq` option, such as `apcsmart` and `blazer_ser`, now start after the setup.
+* The NUT account created by the setup is now accepted by the NUT server. Before, `upsmon` and the computers that used it were refused, so they could not take part in the shutdown. Existing installations are corrected at the next start. Test the shutdown of your computers after this update.
+* When the computer stays on after a low battery shutdown, such as Nutify in a container, `upsmon` starts again once the power has been back for two minutes.
+* The container stops in an orderly way instead of being killed after a timeout.
+
+### Notifications
+
+* Editing an ntfy or webhook provider keeps its saved password and token.
+* The notification channel chosen for a UPS is respected by every event and can be set in NUT Manager.
+* Values that the UPS does not report are no longer shown as zero, and the battery percentage is no longer shown as minutes.
+* Telegram notifications with an image are no longer refused when the UPS name contains characters such as `<` or `&`.
+
+### Reports, energy, and events
+
+* Fixed "send report now" and the test of a schedule, which always failed.
+* Scheduled reports run on the chosen day and time in the time zone of the UPS, also across daylight saving changes, and editing one keeps its state, period, and time.
+* One failed report no longer stops the following ones.
+* Energy, cost, and load totals of periods longer than two weeks include every reading, and a price or CO₂ factor of zero is accepted.
+* The Events page searches and counts all stored events, page by page. The "Clear All" button, which deleted nothing, was removed.
+
+### Security
+
+* Disabled or deleted accounts lose access at once, and granted permissions now work on the API as well as on the pages.
+* A database error can no longer reopen the first setup.
+* New setups create random passwords for the local NUT server, and NUT files are readable only by the services that need them.
+* Added a content security policy, secure cookies with HTTPS, and protection from unsafe redirects and from commands hidden in names, addresses, and mail settings.
+* New webhooks verify TLS certificates.
+
+### Interface and performance
+
+* Each page is downloaded when it is opened, and moving between pages no longer reloads the whole interface.
+* Running or deleting a script action asks for confirmation, because the script is really executed.
+* Serial numbers and versions are shown exactly as the UPS reports them, and missing readings are shown as not available.
+* Less writing to disk, which helps on SD cards, and old minute data is removed according to the retention setting.
+* Errors that were hidden are now shown, and one failed request no longer empties the home page.
+
 ## Version 0.4.1 (Public Testing, 28/12/2026)
 
 ### Notifications

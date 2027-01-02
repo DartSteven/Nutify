@@ -125,8 +125,8 @@ function toSnapshot(payload: Awaited<ReturnType<typeof getVariableConfig>> | und
 
   return {
     currency: payload.currency || 'EUR',
-    pricePerKwh: Number(payload.price_per_kwh || 0).toFixed(4),
-    co2Factor: Number(payload.co2_factor || 0).toFixed(4),
+    pricePerKwh: String(payload.price_per_kwh ?? 0),
+    co2Factor: String(payload.co2_factor ?? 0),
     timezone: payload.timezone || 'UTC',
     upsRealpowerNominal:
       payload.ups_realpower_nominal !== null && payload.ups_realpower_nominal !== undefined
@@ -135,12 +135,13 @@ function toSnapshot(payload: Awaited<ReturnType<typeof getVariableConfig>> | und
   }
 }
 
-function parseDecimal(raw: string): number {
-  const normalized = String(raw || '')
-    .trim()
-    .replace(',', '.')
+function parseNonNegative(raw: string, message: string): number {
+  const normalized = String(raw || '').trim().replace(',', '.')
   const parsed = Number(normalized)
-  return Number.isFinite(parsed) ? parsed : 0
+  if (!normalized || !Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(message)
+  }
+  return parsed
 }
 
 function normalizeNominalPower(rawValue: string): number | null {
@@ -254,6 +255,9 @@ export function PowerFlowSection() {
       if (!hasScopedTarget) {
         throw new Error('Select a target before saving PowerFlow settings.')
       }
+      if (!configQuery.data) {
+        throw new Error('The stored PowerFlow settings could not be read. Reload the page before saving.')
+      }
 
       const payload: {
         currency: string
@@ -263,8 +267,8 @@ export function PowerFlowSection() {
         ups_realpower_nominal?: number | null
       } = {
         currency,
-        price_per_kwh: parseDecimal(kwhCost),
-        co2_factor: parseDecimal(co2Factor),
+        price_per_kwh: parseNonNegative(kwhCost, 'The cost per kWh must be zero or greater.'),
+        co2_factor: parseNonNegative(co2Factor, 'The CO₂ factor must be zero or greater.'),
         timezone,
       }
 
@@ -312,7 +316,7 @@ export function PowerFlowSection() {
               type="reset"
               form="variablesConfigForm"
               className="options_btn options_btn_secondary"
-              disabled={configQuery.isLoading || saveMutation.isPending || !hasScopedTarget}
+              disabled={!configQuery.data || saveMutation.isPending || !hasScopedTarget}
             >
               <i className="fas fa-undo" /> Reset
             </button>
@@ -320,7 +324,7 @@ export function PowerFlowSection() {
               type="submit"
               form="variablesConfigForm"
               className="options_btn options_btn_primary"
-              disabled={configQuery.isLoading || saveMutation.isPending || !hasScopedTarget}
+              disabled={!configQuery.data || saveMutation.isPending || !hasScopedTarget}
             >
               <i className="fas fa-save" /> {saveMutation.isPending ? 'Saving...' : 'Save Changes'}
             </button>
@@ -346,6 +350,8 @@ export function PowerFlowSection() {
       >
         {!hasScopedTarget ? (
           <p className="card_subtitle">Select a UPS from the TopBar target menu to edit PowerFlow settings.</p>
+        ) : configQuery.isError && !configQuery.data ? (
+          <p className="card_subtitle">The stored PowerFlow settings could not be read. Reload the page before saving.</p>
         ) : (
           <>
             <div className="stats_grid stats_grid--three">

@@ -7,9 +7,9 @@
     actions = SET
     instcmds = ALL
 
-# Monitor user for upsmon with master privileges
+# Monitor user for upsmon with primary privileges
 [{{MONITOR_USERNAME}}]
     password = "{{MONITOR_PASSWORD}}"
-    upsmon {{UPS_NAME}} = master
+    upsmon primary
 
 {{ADDITIONAL_USERS}} 

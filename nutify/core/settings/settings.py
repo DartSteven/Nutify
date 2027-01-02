@@ -180,7 +180,7 @@ def _get_shared_engine():
     if _shared_engine is None:
         with _shared_engine_lock:
             if _shared_engine is None:
-                _shared_engine = create_engine(DB_URI)
+                _shared_engine = create_engine(_ALL_SETTINGS['DB_URI'])
     return _shared_engine
 
 
@@ -188,6 +188,9 @@ def _table_exists(engine, table_name):
     # Positive results are cached: tables are created at startup/migration and never dropped.
     if table_name in _known_tables:
         return True
+    # Connecting would create an empty file, which looks like a finished setup.
+    if engine.url.database and not os.path.exists(engine.url.database):
+        return False
     try:
         exists = inspect(engine).has_table(table_name)
     except Exception:
@@ -368,18 +371,6 @@ def get_secret_key():
         logger.error(f"Error getting secret key: {str(e)}")
         raise RuntimeError("SECRET_KEY is not available. Make sure it is set in environment variables.")
 
-def get_encryption_key():
-    """
-    Legacy function that now calls get_secret_key()
-    
-    Returns:
-        str: The secret key from app config
-        
-    Raises:
-        RuntimeError: If no secret key is found
-    """
-    return get_secret_key()
-
 def get_ups_realpower_nominal(target_id=None):
     """
     Get UPS nominal power from database if possible
@@ -482,7 +473,6 @@ def __getattr__(name):
         'get_ups_realpower_nominal',
         'get_workspace_monitoring_profile',
         'get_target_timezone',
-        'get_encryption_key',
     ):
         logger.error(f"Attempted to access function '{name}' via __getattr__. This should be imported directly.")
         return lambda: None  # Return a no-op function

@@ -3,7 +3,7 @@
 Implements core runtime logic and helpers used by this feature.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime
 import pytz
 from core.logger import report_logger as logger, get_logger
 from core.battery.battery import calculate_battery_health

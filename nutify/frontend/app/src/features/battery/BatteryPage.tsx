@@ -30,22 +30,22 @@ import { useAppStore } from '../../store/appStore'
 import {
   buildBatteryCombinedSeries,
   buildBatteryCombinedOptions,
+  parseHistoryPayload,
 } from './batteryCharts'
 import { deviceDetailsKey, getDeviceDetails } from '../../lib/api/device'
 import { BatteryDetailsPanel } from '../device/BatteryDetailsPanel'
 import { BatteryInsightsPanel } from './BatteryInsightsPanel'
 import {
-  asRecord,
-  buildHistoryQuery,
-  buildStatsQuery,
-  parseHistoryPayload,
+  buildPeriodQuery,
+  formatReading,
   parseMetricsPayload,
   parseStatsPayload,
   readCurrent,
-} from './batteryPageSupport'
+} from '../../lib/utils/measures'
 import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
 import { asNullableNumber } from '../../lib/utils/numbers'
 import { formatMinMax } from '../../lib/utils/amounts'
+import { asRecord } from '../../lib/utils/records'
 
 function parseHasHourData(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') {
@@ -142,7 +142,7 @@ export function BatteryPage() {
     queryKey: ['battery', 'stats', activeTargetId, period],
     queryFn: () => {
       const realtimeWindow = createRealtimeWindow()
-      const params = buildStatsQuery(period, realtimeWindow)
+      const params = buildPeriodQuery(period, 'selected_date', realtimeWindow)
       return fetchRawJson(`/api/battery/stats?${params.toString()}`, activeTargetId)
     },
     refetchInterval: isRealtimeMode ? 6_000 : 12_000,
@@ -150,7 +150,7 @@ export function BatteryPage() {
 
   const { data: historyPayload } = useQuery({
     queryKey: ['battery', 'history', activeTargetId, period],
-    queryFn: () => fetchRawJson(`/api/battery/history?${buildHistoryQuery(period).toString()}`, activeTargetId),
+    queryFn: () => fetchRawJson(`/api/battery/history?${buildPeriodQuery(period, 'selected_date').toString()}`, activeTargetId),
     enabled: !isRealtimeMode,
     refetchInterval: 15_000,
   })
@@ -324,9 +324,9 @@ export function BatteryPage() {
       />
 
       <div className="stats_grid">
-        <MetricCard title="Battery Charge" value={`${charge.toFixed(1)}%`} periodLabel={formatPeriodLabel(period)} detail={`Min ${(chargeStats?.min ?? 0).toFixed(1)}% | Max ${(chargeStats?.max ?? 0).toFixed(1)}%`} icon="fa-battery-full" />
-        <MetricCard title="Runtime Remaining" value={`${(runtimeSeconds / 60).toFixed(1)} min`} periodLabel={formatPeriodLabel(period)} detail={formatMinMax(runtimeStats, isRealtimeMode ? runtimeSeconds : null, 'min', 60)} icon="fa-clock" />
-        <MetricCard title="Battery Voltage" value={`${voltage.toFixed(1)} V`} periodLabel={formatPeriodLabel(period)} detail={formatMinMax(voltageStats, isRealtimeMode ? voltage : null, 'V')} icon="fa-bolt" />
+        <MetricCard title="Battery Charge" value={formatReading(charge, '%')} periodLabel={formatPeriodLabel(period)} detail={formatMinMax(chargeStats, isRealtimeMode ? charge : null, '%')} icon="fa-battery-full" />
+        <MetricCard title="Runtime Remaining" value={formatReading(runtimeSeconds, ' min', 60)} periodLabel={formatPeriodLabel(period)} detail={formatMinMax(runtimeStats, isRealtimeMode ? runtimeSeconds : null, 'min', 60)} icon="fa-clock" />
+        <MetricCard title="Battery Voltage" value={formatReading(voltage, ' V')} periodLabel={formatPeriodLabel(period)} detail={formatMinMax(voltageStats, isRealtimeMode ? voltage : null, 'V')} icon="fa-bolt" />
         <MetricCard title="Battery Status" value="" periodLabel={formatPeriodLabel(period)} rows={batteryStatusRows} icon="fa-circle-info" />
       </div>
 

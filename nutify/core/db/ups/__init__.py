@@ -3,12 +3,13 @@ UPS Database Module Initialization.
 This module provides functions and classes for working with UPS data.
 """
 
-import logging
 from flask_socketio import SocketIO
 from flask_sqlalchemy import SQLAlchemy
 from core.logger import database_logger as logger
 
 logger.info("💾 Initializing UPS database module")
+
+from core.db import sqlite_pragmas  # noqa: E402,F401  (registers the connection settings)
 
 # Create database instance
 db = SQLAlchemy()
@@ -119,19 +120,6 @@ def register_models_from_modelclasses(model_classes):
     }
 
 
-def register_models_for_scheduler():
-    """
-    Register the ReportSchedule model with the scheduler.
-    This is needed to ensure the scheduler can access the model correctly.
-    """
-    if ReportSchedule is not None:
-        from core.scheduler import register_report_schedule_model, register_db
-        register_report_schedule_model(ReportSchedule)
-        register_db(db)
-        logger.info("✅ ReportSchedule model registered with scheduler")
-    else:
-        logger.error("❌ ReportSchedule model is not available for scheduler registration")
-
 # List of modules exported from this package
 __all__ = [
     'db',
@@ -157,7 +145,6 @@ __all__ = [
     'get_ups_model',
     'get_static_model',
     'register_models_from_modelclasses',
-    'register_models_for_scheduler',
     'MailConfig',
     'UPSMonitorTarget',
     'UPSMonitorPolicy',

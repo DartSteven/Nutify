@@ -19,6 +19,7 @@ from .battery import (
     get_battery_stats,
     get_battery_history
 )
+from core.numbers_util import to_float, to_float_or_zero
 
 # Import functions from battery module
 logger.info("🔋 Initializing battery API routes")
@@ -53,13 +54,6 @@ TARGET_BATTERY_TEXT_METRICS = (
 )
 
 
-def _safe_float(value, default=0.0):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
-
-
 def _legacy_realtime_window(tz, minutes=5):
     """Return HH:MM window for legacy single-profile realtime fallback."""
     now_local = datetime.now(tz)
@@ -78,7 +72,7 @@ def _build_target_battery_metrics(target_id):
         value = metrics.get(metric)
         if value is None:
             continue
-        result[metric] = _safe_float(value)
+        result[metric] = to_float_or_zero(value)
 
     for metric in TARGET_BATTERY_TEXT_METRICS:
         value = metrics.get(metric)
@@ -115,13 +109,13 @@ def _build_target_battery_stats(target_id, period='day', from_time=None, to_time
         }
         current_value = metric_summary.get('current', 0.0)
         if metric in latest_metrics:
-            current_value = _safe_float(latest_metrics.get(metric), current_value)
+            current_value = to_float(latest_metrics.get(metric), current_value)
 
         stats[metric] = {
-            'min': _safe_float(metric_summary.get('min')),
-            'max': _safe_float(metric_summary.get('max')),
-            'avg': _safe_float(metric_summary.get('avg')),
-            'current': _safe_float(current_value),
+            'min': to_float_or_zero(metric_summary.get('min')),
+            'max': to_float_or_zero(metric_summary.get('max')),
+            'avg': to_float_or_zero(metric_summary.get('avg')),
+            'current': to_float_or_zero(current_value),
             'available': bool(metric_summary.get('available')) or metric in latest_metrics,
         }
 
@@ -279,7 +273,7 @@ def register_api_routes(app):
             
         except Exception as e:
             logger.error(f"Error checking for hour data: {str(e)}")
-            return jsonify({'has_data': False, 'error': str(e)})
+            return jsonify({'has_data': False, 'error': str(e)}), 500
     
     @app.route('/api/battery/history')
     def api_battery_history():

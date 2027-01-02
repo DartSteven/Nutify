@@ -105,7 +105,7 @@ export function useMailSectionController() {
         from_email: form.fromEmail.trim(),
         to_email: form.toEmail.trim(),
         render_mode: form.renderMode,
-        enabled: true,
+        enabled: form.enabled,
       }
       if (form.id) return updateMailConfig(form.id, payload, activeTargetId)
       return saveMailConfig(payload, activeTargetId)
@@ -224,7 +224,7 @@ export function useMailSectionController() {
         time: scheduleForm.time,
         reports: [...scheduleForm.reports],
         period_type: scheduleForm.periodType,
-        enabled: true,
+        enabled: scheduleForm.enabled,
         mail_config_id: Number(scheduleForm.mailConfigId),
         from_date: scheduleForm.periodType === 'range' ? scheduleForm.rangeFromDate : undefined,
         to_date: scheduleForm.periodType === 'range' ? scheduleForm.rangeToDate : undefined,

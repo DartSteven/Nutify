@@ -31,17 +31,16 @@ import type { TrendGroup } from '../../lib/api/device'
 import { DeviceTrendsPanel } from '../device/DeviceTrendsPanel'
 import { VoltageInsightsPanel } from './VoltageInsightsPanel'
 import {
-  asRecord,
-  buildHistoryQuery,
   formatVoltageTime,
   lastPositiveValue,
   metricCurrent,
   parseHistoryPayload,
   parseHasHourData,
-  parseMetricsPayload,
 } from './voltagePageSupport'
+import { buildPeriodQuery, parseMetricsPayload } from '../../lib/utils/measures'
 import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
 import { asNullableNumber } from '../../lib/utils/numbers'
+import { asRecord } from '../../lib/utils/records'
 
 const VOLTAGE_TREND_GROUPS: TrendGroup[] = ['voltage', 'current', 'frequency']
 
@@ -122,7 +121,7 @@ export function VoltagePage() {
     queryKey: ['voltage', 'history', activeTargetId, period],
     queryFn: () => {
       const realtimeWindow = createRealtimeWindow()
-      const params = buildHistoryQuery(period, realtimeWindow)
+      const params = buildPeriodQuery(period, 'selected_day', realtimeWindow)
       return fetchRawJson(`/api/voltage/history?${params.toString()}`, activeTargetId)
     },
     enabled: !isRealtimeMode,

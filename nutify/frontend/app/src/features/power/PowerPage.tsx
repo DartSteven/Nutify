@@ -37,22 +37,19 @@ import {
   formatCsvTimestamp,
   spansMultipleLocalDates,
 } from '../../lib/utils/chartDateTime'
+import { aggregateSeries, parseHistoryPayload, readRealtimePower } from './powerPageSupport'
 import {
-  aggregateSeries,
-  asRecord,
-  buildHistoryQuery,
-  buildStatsQuery,
-  defaultStats,
-  parseHistoryPayload,
+  buildPeriodQuery,
+  formatReading,
   parseMetricsPayload,
   parseStatsPayload,
   readCurrent,
-  readRealtimePower,
-} from './powerPageSupport'
+} from '../../lib/utils/measures'
 import { extractRealtimeOutletGroups, mergeOutletGroups, parseOutletGroupsPayload } from './outletGroupSupport'
 import { notifyRealtimeModeEnforced } from '../../lib/utils/realtimeNotice'
 import { asNullableNumber } from '../../lib/utils/numbers'
 import { formatMinMax } from '../../lib/utils/amounts'
+import { asRecord } from '../../lib/utils/records'
 
 function parseHasHourData(payload: unknown): boolean {
   if (!payload || typeof payload !== 'object') {
@@ -168,7 +165,7 @@ export function PowerPage() {
     queryKey: ['power', 'stats', activeTargetId, period],
     queryFn: () => {
       const realtimeWindow = createRealtimeWindow()
-      const params = buildStatsQuery(period, realtimeWindow)
+      const params = buildPeriodQuery(period, 'selected_date', realtimeWindow)
       return fetchRawJson(`/api/power/stats?${params.toString()}`, activeTargetId)
     },
     refetchInterval: isRealtimeMode ? 6_000 : 12_000,
@@ -176,7 +173,7 @@ export function PowerPage() {
 
   const { data: historyPayload } = useQuery({
     queryKey: ['power', 'history', activeTargetId, period],
-    queryFn: () => fetchRawJson(`/api/power/history?${buildHistoryQuery(period).toString()}`, activeTargetId),
+    queryFn: () => fetchRawJson(`/api/power/history?${buildPeriodQuery(period, 'selected_day').toString()}`, activeTargetId),
     enabled: !isRealtimeMode,
     refetchInterval: 15_000,
   })
@@ -184,7 +181,7 @@ export function PowerPage() {
   const { data: outletGroupsPayload } = useQuery({
     queryKey: ['power', 'outlet-groups', activeTargetId, period],
     queryFn: () => {
-      const params = buildStatsQuery(period, createRealtimeWindow())
+      const params = buildPeriodQuery(period, 'selected_date', createRealtimeWindow())
       return fetchRawJson(`/api/power/outlet-groups?${params.toString()}`, activeTargetId)
     },
     refetchInterval: isRealtimeMode ? 6_000 : 15_000,
@@ -259,9 +256,6 @@ export function PowerPage() {
     ? realtimeNominalPower ?? readCurrent(stats, metrics, 'ups_realpower_nominal')
     : readCurrent(stats, metrics, 'ups_realpower_nominal')
 
-  const realPowerStats = stats.ups_realpower ?? defaultStats()
-  const inputVoltageStats = stats.input_voltage ?? defaultStats()
-
   const statusValueRaw = isRealtimeMode ? realtimeData.ups_status : metrics.ups_status
   const { data: deviceDetails } = useQuery({
     queryKey: deviceDetailsKey(activeTargetId),
@@ -274,10 +268,10 @@ export function PowerPage() {
       statusValueRaw === undefined || statusValueRaw === null || statusValueRaw === ''
         ? 'N/A'
         : String(statusValueRaw)
-    const nominalValue = nominalPower > 0 ? `${nominalPower.toFixed(1)}W` : 'N/A'
+    const nominalValue = nominalPower ? formatReading(nominalPower, 'W') : 'N/A'
     return [
       { label: 'Status', value: statusValue },
-      { label: 'Load', value: `${load.toFixed(1)}%` },
+      { label: 'Load', value: formatReading(load, '%') },
       { label: 'Nominal Power', value: nominalValue },
       ...describeDeviceStatus(deviceDetails),
     ]
@@ -446,16 +440,16 @@ export function PowerPage() {
       <div className="stats_grid">
         <MetricCard
           title="Real Power"
-          value={`${realPower.toFixed(1)} W`}
+          value={formatReading(realPower, ' W')}
           periodLabel={formatPeriodLabel(period)}
-          detail={formatMinMax(realPowerStats, isRealtimeMode ? realPower : null, 'W')}
+          detail={formatMinMax(stats.ups_realpower, isRealtimeMode ? realPower : null, 'W')}
           icon="fa-bolt"
         />
         <MetricCard
           title="Input Voltage"
-          value={`${inputVoltage.toFixed(1)} V`}
+          value={formatReading(inputVoltage, ' V')}
           periodLabel={formatPeriodLabel(period)}
-          detail={formatMinMax(inputVoltageStats, isRealtimeMode ? inputVoltage : null, 'V')}
+          detail={formatMinMax(stats.input_voltage, isRealtimeMode ? inputVoltage : null, 'V')}
           icon="fa-plug-circle-bolt"
         />
         <MetricCard

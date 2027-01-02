@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from .event_types import normalize_event_code
 from .support_links import support_footer_html, support_footer_markdown, support_footer_text
+from core.numbers_util import to_float
 
 VALID_RENDER_MODES = {'graphic', 'text'}
 DEFAULT_RENDER_MODE = 'graphic'
@@ -33,36 +34,29 @@ def normalize_render_mode(value: Any) -> str:
     return DEFAULT_RENDER_MODE
 
 
-def _safe_float(value: Any) -> Optional[float]:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _format_percent(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     if parsed is None:
         return 'N/A'
     return f"{parsed:.1f}%"
 
 
 def _format_watts(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     if parsed is None:
         return 'N/A'
     return f"{parsed:.1f}W"
 
 
 def _format_voltage(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     if parsed is None:
         return 'N/A'
     return f"{parsed:.1f}V"
 
 
 def _format_runtime_minutes(value: Any) -> str:
-    parsed = _safe_float(value)
+    parsed = to_float(value)
     if parsed is None:
         return 'N/A'
     return f"{max(0, int(parsed / 60))} min"
@@ -82,7 +76,7 @@ def _format_input_output_metric(input_value: Any, output_value: Any) -> tuple[st
 
 def _format_battery_voltage_temp_metric(voltage_value: Any, temp_value: Any) -> tuple[str, str]:
     voltage_text = _format_voltage(voltage_value)
-    parsed_temperature = _safe_float(temp_value)
+    parsed_temperature = to_float(temp_value)
     temp_text = f"{parsed_temperature:.1f}C" if parsed_temperature is not None else 'N/A'
     if voltage_text != 'N/A' and temp_text != 'N/A':
         return ('Battery Voltage / Temp', f'{voltage_text} / {temp_text}')
@@ -446,8 +440,11 @@ def build_webhook_event_data_from_card(card: Dict[str, Any], fallback_ups_info: 
     metrics = card.get('metrics') or {}
     ups_info = dict(fallback_ups_info or {})
     ups_info.setdefault('ups_status', context.get('upsStatus') or (card.get('status') or {}).get('value', 'UNKNOWN'))
-    ups_info.setdefault('battery_charge', _format_percent(metrics.get('batteryPercent')).replace('%', ''))
-    ups_info.setdefault('input_voltage', _format_voltage(metrics.get('inputVoltage')))
+    battery_percent = to_float(metrics.get('batteryPercent'))
+    input_voltage = to_float(metrics.get('inputVoltage'))
+    # A value the UPS does not report stays empty instead of looking like a zero.
+    ups_info.setdefault('battery_charge', None if battery_percent is None else f"{battery_percent:.1f}")
+    ups_info.setdefault('input_voltage', None if input_voltage is None else f"{input_voltage:.1f}V")
     ups_info.setdefault('ups_model', context.get('targetName') or 'Unknown UPS')
     ups_info.setdefault('device_serial', 'Unknown')
 

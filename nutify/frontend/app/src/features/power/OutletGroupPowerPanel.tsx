@@ -7,7 +7,6 @@ import {
 } from '../../components/RealtimeStreamChart'
 import { LegacyApexChart } from '../../components/LegacyApexChart'
 import { MetricCard } from '../../components/MetricCard'
-import { asRecord } from './powerPageSupport'
 import { outletChartSeries, type OutletGroup } from './outletGroupSupport'
 import {
   formatChartAxisTimestamp,
@@ -15,6 +14,9 @@ import {
   spansMultipleLocalDates,
 } from '../../lib/utils/chartDateTime'
 import { asNullableNumber } from '../../lib/utils/numbers'
+import { asRecord } from '../../lib/utils/records'
+import { formatMinMax } from '../../lib/utils/amounts'
+import { formatReading } from '../../lib/utils/measures'
 
 const OUTLET_COLORS = ['#06B6D4', '#F97316', '#84CC16', '#EC4899', '#A855F7', '#14B8A6', '#F59E0B', '#64748B']
 
@@ -139,9 +141,9 @@ export function OutletGroupPowerPanel({
           <MetricCard
             key={group.key}
             title={group.label}
-            value={`${group.current.toFixed(1)} W`}
+            value={formatReading(group.current, ' W')}
             periodLabel="Outlet group"
-            detail={`Min ${group.stats.min.toFixed(1)}W | Max ${group.stats.max.toFixed(1)}W`}
+            detail={formatMinMax(group.stats, isRealtimeMode ? group.current : null, 'W')}
             icon="fa-plug"
           />
         ))}

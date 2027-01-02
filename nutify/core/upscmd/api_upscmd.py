@@ -111,7 +111,7 @@ def register_api_routes(app):
                 
                 if UPSCommand is None:
                     logger.error("❌ UPSCommand model not initialized for getting stats")
-                    return jsonify({'success': False, 'error': 'UPSCommand model not initialized'})
+                    return jsonify({'success': False, 'error': 'UPSCommand model not initialized'}), 500
                     
                 with data_lock:
                     scoped_query = UPSCommand.query
@@ -216,6 +216,6 @@ def register_api_routes(app):
             return jsonify({'success': True})
         except Exception as e:
             logger.error(f"Error clearing command logs: {str(e)}")
-            return jsonify({'success': False, 'error': str(e)})
+            return jsonify({'success': False, 'error': str(e)}), 500
     
     return app 

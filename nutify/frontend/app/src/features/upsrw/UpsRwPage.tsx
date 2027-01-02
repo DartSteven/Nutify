@@ -12,6 +12,7 @@ import { showAlert } from '../../i18n/translate'
 import { withTarget } from '../../lib/api/client'
 import { getVariableConfig } from '../../lib/api/settings'
 import { useAppStore } from '../../store/appStore'
+import { asRecord } from '../../lib/utils/records'
 
 type UpsVariable = {
   name: string
@@ -29,13 +30,6 @@ type VariableHistoryEntry = {
   new_value: string
   timestamp: string | null
   success: boolean
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-  return value as Record<string, unknown>
 }
 
 function asArray(value: unknown): unknown[] {
@@ -358,7 +352,6 @@ export function UpsRwPage() {
               <li>View current variables</li>
               <li>Modify variable values</li>
               <li>Monitor changes</li>
-              <li>Restore default values</li>
             </ul>
           </div>
         </div>

@@ -4,31 +4,35 @@
  * Frontend module used by Nutify React UI flows and state management.
  */
 
-import { useMemo } from 'react'
+import { useState } from 'react'
 import { PageError } from './PageError'
 import { Navigate, Outlet, RouterProvider, createBrowserRouter } from 'react-router-dom'
 
 import { DashboardLayout } from '../layouts/DashboardLayout'
 import { AuthLayout } from '../layouts/AuthLayout'
 import { SetupLayout } from '../layouts/SetupLayout'
-import { HomePage } from '../../features/main/HomePage'
-import { MultiUpsPage } from '../../features/multi_ups/MultiUpsPage'
-import { EnergyPage } from '../../features/energy/EnergyPage'
-import { PowerPage } from '../../features/power/PowerPage'
-import { BatteryPage } from '../../features/battery/BatteryPage'
-import { VoltagePage } from '../../features/voltage/VoltagePage'
-import { EventsPage } from '../../features/events/EventsPage'
-import { UpsInfoPage } from '../../features/ups_info/UpsInfoPage'
-import { UpsCmdPage } from '../../features/upscmd/UpsCmdPage'
-import { UpsRwPage } from '../../features/upsrw/UpsRwPage'
-import { SettingsPage } from '../../features/settings/SettingsPage'
-import { LoginPage } from '../../features/auth/LoginPage'
-import { SetupPage } from '../../features/auth/SetupPage'
-import { WizardPage } from '../../features/setup/WizardPage'
-import { ApiDocsPage } from '../../features/api/ApiDocsPage'
-import { ReportsPage } from '../../features/reports/ReportsPage'
 import { useAppStore } from '../../store/appStore'
-import { useBrowserLocationKey } from './useBrowserLocationKey'
+import { PageLoading } from './PageLoading'
+
+// Every page is downloaded when it is opened for the first time.
+const pages = {
+  HomePage: () => import('../../features/main/HomePage').then((module) => ({ Component: module.HomePage })),
+  MultiUpsPage: () => import('../../features/multi_ups/MultiUpsPage').then((module) => ({ Component: module.MultiUpsPage })),
+  EnergyPage: () => import('../../features/energy/EnergyPage').then((module) => ({ Component: module.EnergyPage })),
+  PowerPage: () => import('../../features/power/PowerPage').then((module) => ({ Component: module.PowerPage })),
+  BatteryPage: () => import('../../features/battery/BatteryPage').then((module) => ({ Component: module.BatteryPage })),
+  VoltagePage: () => import('../../features/voltage/VoltagePage').then((module) => ({ Component: module.VoltagePage })),
+  EventsPage: () => import('../../features/events/EventsPage').then((module) => ({ Component: module.EventsPage })),
+  UpsInfoPage: () => import('../../features/ups_info/UpsInfoPage').then((module) => ({ Component: module.UpsInfoPage })),
+  UpsCmdPage: () => import('../../features/upscmd/UpsCmdPage').then((module) => ({ Component: module.UpsCmdPage })),
+  UpsRwPage: () => import('../../features/upsrw/UpsRwPage').then((module) => ({ Component: module.UpsRwPage })),
+  SettingsPage: () => import('../../features/settings/SettingsPage').then((module) => ({ Component: module.SettingsPage })),
+  LoginPage: () => import('../../features/auth/LoginPage').then((module) => ({ Component: module.LoginPage })),
+  SetupPage: () => import('../../features/auth/SetupPage').then((module) => ({ Component: module.SetupPage })),
+  WizardPage: () => import('../../features/setup/WizardPage').then((module) => ({ Component: module.WizardPage })),
+  ApiDocsPage: () => import('../../features/api/ApiDocsPage').then((module) => ({ Component: module.ApiDocsPage })),
+  ReportsPage: () => import('../../features/reports/ReportsPage').then((module) => ({ Component: module.ReportsPage })),
+}
 
 function AuthGuard() {
   const bootstrap = useAppStore((state) => state.bootstrap)
@@ -70,13 +74,14 @@ function buildRouter() {
   return createBrowserRouter([
     {
       errorElement: <PageError />,
+      hydrateFallbackElement: <PageLoading />,
       element: <SetupGuard />,
       children: [
         {
           element: <SetupLayout />,
           children: [
             { path: '/nut_config/welcome', element: <Navigate to="/nut_config/setup/wizard" replace /> },
-            { path: '/nut_config/setup/wizard', element: <WizardPage /> },
+            { path: '/nut_config/setup/wizard', lazy: pages.WizardPage },
             { path: '/nut_config/setup/timezone', element: <Navigate to="/nut_config/setup/wizard" replace /> },
             { path: '/nut_config/setup/timezone_page', element: <Navigate to="/nut_config/setup/wizard" replace /> },
           ],
@@ -85,48 +90,50 @@ function buildRouter() {
     },
     {
       errorElement: <PageError />,
+      hydrateFallbackElement: <PageLoading />,
       element: <AuthLayout />,
       children: [
-        { path: '/auth/login', element: <LoginPage /> },
-        { path: '/auth/setup', element: <SetupPage /> },
+        { path: '/auth/login', lazy: pages.LoginPage },
+        { path: '/auth/setup', lazy: pages.SetupPage },
       ],
     },
     {
       errorElement: <PageError />,
+      hydrateFallbackElement: <PageLoading />,
       element: <AuthGuard />,
       children: [
         {
           element: <DashboardLayout />,
           children: [
-            { path: '/', element: <HomePage /> },
-            { path: '/index', element: <HomePage /> },
-            { path: '/websocket-test', element: <HomePage /> },
-            { path: '/multi-ups', element: <MultiUpsPage /> },
-            { path: '/energy', element: <EnergyPage /> },
-            { path: '/power', element: <PowerPage /> },
-            { path: '/battery', element: <BatteryPage /> },
-            { path: '/voltage', element: <VoltagePage /> },
-            { path: '/events', element: <EventsPage /> },
-            { path: '/events/view', element: <EventsPage /> },
-            { path: '/ups_info', element: <UpsInfoPage /> },
-            { path: '/upscmd', element: <UpsCmdPage /> },
-            { path: '/upsrw', element: <UpsRwPage /> },
-            { path: '/upsrw/preview', element: <UpsRwPage /> },
-            { path: '/settings', element: <SettingsPage /> },
-            { path: '/settings/system', element: <SettingsPage /> },
-            { path: '/settings/advanced', element: <SettingsPage /> },
-            { path: '/settings/backup', element: <SettingsPage /> },
-            { path: '/options', element: <SettingsPage /> },
-            { path: '/options/database', element: <SettingsPage /> },
-            { path: '/options/logs', element: <SettingsPage /> },
-            { path: '/options/scripts', element: <SettingsPage /> },
-            { path: '/options/system', element: <SettingsPage /> },
+            { path: '/', lazy: pages.HomePage },
+            { path: '/index', lazy: pages.HomePage },
+            { path: '/websocket-test', lazy: pages.HomePage },
+            { path: '/multi-ups', lazy: pages.MultiUpsPage },
+            { path: '/energy', lazy: pages.EnergyPage },
+            { path: '/power', lazy: pages.PowerPage },
+            { path: '/battery', lazy: pages.BatteryPage },
+            { path: '/voltage', lazy: pages.VoltagePage },
+            { path: '/events', lazy: pages.EventsPage },
+            { path: '/events/view', lazy: pages.EventsPage },
+            { path: '/ups_info', lazy: pages.UpsInfoPage },
+            { path: '/upscmd', lazy: pages.UpsCmdPage },
+            { path: '/upsrw', lazy: pages.UpsRwPage },
+            { path: '/upsrw/preview', lazy: pages.UpsRwPage },
+            { path: '/settings', lazy: pages.SettingsPage },
+            { path: '/settings/system', lazy: pages.SettingsPage },
+            { path: '/settings/advanced', lazy: pages.SettingsPage },
+            { path: '/settings/backup', lazy: pages.SettingsPage },
+            { path: '/options', lazy: pages.SettingsPage },
+            { path: '/options/database', lazy: pages.SettingsPage },
+            { path: '/options/logs', lazy: pages.SettingsPage },
+            { path: '/options/scripts', lazy: pages.SettingsPage },
+            { path: '/options/system', lazy: pages.SettingsPage },
             { path: '/auth/admin', element: <Navigate to="/settings?view=system&tab=admin" replace /> },
-            { path: '/api', element: <ApiDocsPage /> },
-            { path: '/reports', element: <ReportsPage /> },
-            { path: '/reports/new', element: <ReportsPage /> },
-            { path: '/reports/generate', element: <ReportsPage /> },
-            { path: '/reports/edit/:scheduleId', element: <ReportsPage /> },
+            { path: '/api', lazy: pages.ApiDocsPage },
+            { path: '/reports', lazy: pages.ReportsPage },
+            { path: '/reports/new', lazy: pages.ReportsPage },
+            { path: '/reports/generate', lazy: pages.ReportsPage },
+            { path: '/reports/edit/:scheduleId', lazy: pages.ReportsPage },
           ],
         },
       ],
@@ -136,8 +143,7 @@ function buildRouter() {
 }
 
 export function AppRouter() {
-  const locationKey = useBrowserLocationKey()
-  const router = useMemo(() => buildRouter(), [])
+  const [router] = useState(buildRouter)
 
-  return <RouterProvider key={locationKey} router={router} />
+  return <RouterProvider router={router} />
 }

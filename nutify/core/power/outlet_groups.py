@@ -13,16 +13,10 @@ from core.db.ups import db
 from core.multi_nut.domain_proxy import get_metric_history, get_metric_stats
 from core.multi_nut.storage_core import models
 from core.multi_nut.storage_snapshots import extract_metric, get_latest_target_snapshot
+from core.numbers_util import to_float
 
 
 OUTLET_REALPOWER_RE = re.compile(r'^outlet(?:[._][a-z0-9-]+)*[._]realpower$', re.IGNORECASE)
-
-
-def _safe_float(value, default=None):
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _canonical_key(key: str) -> str:
@@ -126,19 +120,19 @@ def build_outlet_group_payload(
     groups = []
     for key in keys:
         metric_stats = stats.get(key) or {}
-        current = _safe_float(extract_metric(latest, key), metric_stats.get('current', 0.0))
+        current = to_float(extract_metric(latest, key), metric_stats.get('current', 0.0))
         available = bool(metric_stats.get('available')) or current is not None
         series = history.get(key, [])
         groups.append({
             'key': key,
             'label': outlet_group_label(key),
-            'current': round(_safe_float(current, 0.0), 4),
+            'current': round(to_float(current, 0.0), 4),
             'available': available,
             'stats': {
-                'min': _safe_float(metric_stats.get('min'), 0.0),
-                'max': _safe_float(metric_stats.get('max'), 0.0),
-                'avg': _safe_float(metric_stats.get('avg'), 0.0),
-                'current': _safe_float(metric_stats.get('current'), 0.0),
+                'min': to_float(metric_stats.get('min'), 0.0),
+                'max': to_float(metric_stats.get('max'), 0.0),
+                'avg': to_float(metric_stats.get('avg'), 0.0),
+                'current': to_float(metric_stats.get('current'), 0.0),
                 'available': bool(metric_stats.get('available')),
             },
             'series': series,

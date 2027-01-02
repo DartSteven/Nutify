@@ -31,7 +31,7 @@ ensure_database_permissions() {
         fi
         
         # Ensure the database file is writable by nut user
-        chmod 664 "$DB_PATH"
+        chmod 660 "$DB_PATH"
         chown nut:nut "$DB_PATH"
         
         # Ensure the directory is writable
@@ -48,7 +48,7 @@ ensure_database_permissions() {
         # Check for journal and WAL files
         for ext in "-journal" "-wal" "-shm"; do
             if [ -f "${DB_PATH}${ext}" ]; then
-                chmod 664 "${DB_PATH}${ext}"
+                chmod 660 "${DB_PATH}${ext}"
                 chown nut:nut "${DB_PATH}${ext}"
                 if [ "$ENABLE_LOG_STARTUP" = "Y" ]; then
                     startup_log "Fixed permissions for ${DB_PATH}${ext}"
@@ -57,7 +57,7 @@ ensure_database_permissions() {
         done
         
         if [ "$ENABLE_LOG_STARTUP" = "Y" ]; then
-            startup_log "Database permissions updated to 664, owner: nut:nut"
+            startup_log "Database permissions updated to 660, owner: nut:nut"
         fi
     else
         if [ "$ENABLE_LOG_STARTUP" = "Y" ]; then

@@ -87,7 +87,7 @@ export function registerPreviewEditorRuntime(ctx) {
   ctx.actions.createSummaryItem = function createSummaryItem(label, value) {
     const item = document.createElement('div')
     item.className = 'summary-item'
-    item.innerHTML = `<div class="summary-label">${label}</div><div class="summary-value">${value || 'N/A'}</div>`
+    item.innerHTML = `<div class="summary-label">${ctx.actions.escapeHtml(label)}</div><div class="summary-value">${ctx.actions.escapeHtml(value || 'N/A')}</div>`
     return item
   }
 
@@ -129,9 +129,7 @@ export function registerPreviewEditorRuntime(ctx) {
         ups_realpower_nominal: ctx.actions.coerceOptionalPositiveInt(state.upsRealpowerNominal),
         server_address: document.getElementById('server_address').value.trim() || '127.0.0.1',
         monitor_username: 'monuser',
-        monitor_password: 'monpass',
         admin_user: 'admin',
-        admin_password: 'adminpass',
       })
       if (isAutoMode) {
         const scanResults = document.getElementById('scan-results-standalone')
@@ -174,9 +172,8 @@ export function registerPreviewEditorRuntime(ctx) {
         listen_address: document.getElementById('listen_address').value.trim() || '0.0.0.0',
         listen_port: document.getElementById('listen_port').value.trim() || '3493',
         admin_user: document.getElementById('nut_admin_user').value.trim() || 'admin',
-        admin_password: document.getElementById('nut_admin_password').value.trim() || 'adminpass',
+        admin_password: document.getElementById('nut_admin_password').value.trim(),
         monitor_username: 'monuser',
-        monitor_password: 'monpass',
       })
       if (isAutoMode) {
         const scanResults = document.getElementById('scan-results-netserver')

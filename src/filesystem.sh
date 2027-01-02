@@ -80,6 +80,8 @@ setup_nut_directories() {
     chown -R nut:nut "$NUT_RUN_DIR" "$NUT_CONFIG_DIR" "$NUT_LOG_DIR"
     chmod 750 "$NUT_RUN_DIR" "$NUT_CONFIG_DIR"
     chmod 755 "$NUT_LOG_DIR"
+    # These files may hold passwords.
+    find "$NUT_CONFIG_DIR" -maxdepth 1 -type f \( -name "*.conf" -o -name "upsd.users" \) -exec chmod 640 {} +
     startup_log "NUT directories prepared with correct permissions"
 }
 

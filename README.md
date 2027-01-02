@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/DartSteven/Nutify/blob/main/changelog.md" target="_blank">
     <!-- NUTIFY_RELEASE_BADGE_START -->
-    <img alt="Changelog" src="https://img.shields.io/badge/changelog-0.4.1-green">
+    <img alt="Changelog" src="https://img.shields.io/badge/changelog-0.4.2-green">
     <!-- NUTIFY_RELEASE_BADGE_END -->
   </a>
   <a href="https://github.com/DartSteven/Nutify/wiki" target="_blank">
@@ -53,7 +53,7 @@ Join our <a href="https://discord.gg/ry82VdKK">Discord</a> community for support
 ## Current Version
 
 <!-- NUTIFY_CURRENT_VERSION_START -->
-- Version: `0.4.1` (Public Testing)
+- Version: `0.4.2` (Public Testing)
 <!-- NUTIFY_CURRENT_VERSION_END -->
 
 > [!WARNING]
@@ -150,7 +150,8 @@ services:
       NUTIFY_USB_GID: ${NUTIFY_USB_GID:-}
       SSL_ENABLED: "false"
     ports:
-      - "3493:3493"
+      # Remove the "#" only when other machines read this UPS (network server mode).
+      # - "3493:3493"
       - "5050:5050"
       - "443:443"
     restart: always
@@ -284,7 +285,7 @@ This project is licensed under the MIT License - see [LICENSE](LICENSE).
 <!-- NUTIFY_WHATS_NEW_START -->
 ## What's New
 
-Read the [current release notes](https://github.com/DartSteven/Nutify/wiki/Release-Notes-0.4.1).
+Read the [current release notes](https://github.com/DartSteven/Nutify/wiki/Release-Notes-0.4.2).
 <!-- NUTIFY_WHATS_NEW_END -->
 
 ## Support the Project

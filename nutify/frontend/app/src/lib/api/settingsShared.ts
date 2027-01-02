@@ -23,7 +23,7 @@ export async function requestSettingsJson(
   })
 
   const payload = (await response.json().catch(() => ({}))) as JsonRecord
-  if (!response.ok) {
+  if (!response.ok || payload.success === false) {
     const message =
       (typeof payload.error === 'string' && payload.error) ||
       (typeof payload.message === 'string' && payload.message) ||

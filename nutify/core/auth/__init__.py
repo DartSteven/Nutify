@@ -6,7 +6,7 @@ It handles login/logout, session management, and authentication decorators.
 """
 
 from functools import wraps
-from flask import session, request, jsonify, redirect, url_for
+from flask import g, has_app_context, session, request, jsonify, redirect, url_for
 from typing import Optional, Dict, Any
 import os
 import secrets
@@ -28,6 +28,7 @@ LoginAuth = None
 logger = None
 login_manager = LoginManager() if LoginManager else None
 _user_loader_registered = False
+_setup_locked = False
 
 
 def _mark_auth_metadata(func, kind: str, detail: str = ''):
@@ -92,30 +93,51 @@ def _sync_session_from_user(user) -> None:
     session['role'] = getattr(user, 'role', 'administrator' if user.id == 1 else 'user')
     session.permanent = True
 
-def is_authenticated() -> bool:
+def get_session_user():
+    """Return the active account behind the session, read from the database.
+
+    The session cookie only identifies the account. Its state and role always
+    come from the database, so disabling, deleting or demoting a user takes
+    effect on the next request.
     """
-    Check if the current user is authenticated.
-    
-    Returns:
-        bool: True if user is authenticated, False otherwise
-    """
-    if is_auth_disabled():
-        return True
+    user_id = session.get('user_id')
+    if not user_id or not LoginAuth:
+        return None
+
+    cached = g.get('nutify_session_user') if has_app_context() else None
+    if cached and cached[0] == user_id:
+        return cached[1]
+
     try:
-        if flask_current_user is not None and getattr(flask_current_user, 'is_authenticated', False):
-            _sync_session_from_user(flask_current_user)
-            return True
-    except Exception:
-        pass
-    return 'user_id' in session and 'username' in session
+        user = LoginAuth.query.filter_by(id=int(user_id), is_active=True).first()
+    except Exception as exc:
+        if logger:
+            logger.error(f"🔐 Could not verify the session account: {str(exc)}")
+        return None
+
+    if user:
+        _sync_session_from_user(user)
+    g.nutify_session_user = (user_id, user)
+    return user
+
+
+def forget_session_user() -> None:
+    """Drop the per-request account cache after a login, logout or role change."""
+    g.pop('nutify_session_user', None)
+
+
+def _has_admin_role(user) -> bool:
+    role = str(getattr(user, 'role', '') or '').strip().lower()
+    return role == 'administrator' or bool(getattr(user, 'is_admin', False))
+
+
+def is_authenticated() -> bool:
+    """Return True when the session belongs to an active account."""
+    return is_auth_disabled() or get_session_user() is not None
+
 
 def get_current_user() -> Optional[Dict[str, Any]]:
-    """
-    Get the current authenticated user information.
-    
-    Returns:
-        dict: User information if authenticated, None otherwise
-    """
+    """Return id, username, last login and role of the current user, or None."""
     if is_auth_disabled():
         return {
             'id': 1,
@@ -123,65 +145,23 @@ def get_current_user() -> Optional[Dict[str, Any]]:
             'last_login': None,
             'role': 'administrator'
         }
-    try:
-        if flask_current_user is not None and getattr(flask_current_user, 'is_authenticated', False):
-            _sync_session_from_user(flask_current_user)
-    except Exception:
-        pass
-    if not is_authenticated():
+    user = get_session_user()
+    if not user:
         return None
-    
     return {
-        'id': session.get('user_id'),
-        'username': session.get('username'),
-        'last_login': session.get('last_login'),
-        'role': session.get('role', 'administrator' if session.get('user_id') == 1 else 'user')
+        'id': user.id,
+        'username': user.username,
+        'last_login': user.last_login.isoformat() if user.last_login else None,
+        'role': 'administrator' if _has_admin_role(user) else (user.role or 'user'),
     }
 
+
 def is_admin() -> bool:
-    """
-    Check if the current user is an admin.
-    Admin is determined by role/is_admin flags.
-    
-    Returns:
-        bool: True if current user is admin, False otherwise
-    """
+    """Return True when the current account has administrator rights."""
     if is_auth_disabled():
         return True
-
-    if not is_authenticated():
-        return False
-
-    # Fast path from session role.
-    session_role = str(session.get('role', '')).strip().lower()
-    if session_role == 'administrator':
-        return True
-
-    # Authoritative check from database.
-    user_id = session.get('user_id')
-    if not user_id or not LoginAuth:
-        return False
-
-    try:
-        user = LoginAuth.query.filter_by(id=user_id, is_active=True).first()
-        if not user:
-            return False
-
-        role = str(getattr(user, 'role', '')).strip().lower()
-        is_admin_flag = bool(getattr(user, 'is_admin', False))
-        is_user_admin = role == 'administrator' or is_admin_flag
-
-        # Keep session role aligned with DB.
-        if is_user_admin and session_role != 'administrator':
-            session['role'] = 'administrator'
-        elif not is_user_admin and session_role == 'administrator':
-            session['role'] = role or 'user'
-
-        return is_user_admin
-    except Exception as exc:
-        if logger:
-            logger.error(f"🔐 Error checking admin role: {str(exc)}")
-        return False
+    user = get_session_user()
+    return bool(user and _has_admin_role(user))
 
 def login_authenticated_user(user, auth_method: str = 'local'):
     """Establish a fresh session for an already authenticated active user."""
@@ -192,6 +172,7 @@ def login_authenticated_user(user, auth_method: str = 'local'):
         flask_login_user(user, remember=False, fresh=True)
     _sync_session_from_user(user)
     session['auth_method'] = str(auth_method or 'local')
+    forget_session_user()
     return user
 
 
@@ -232,6 +213,7 @@ def logout_user() -> None:
         except Exception:
             pass
     session.clear()
+    forget_session_user()
     
     if logger:
         logger.info(f"🔐 User {username} logged out")
@@ -328,14 +310,38 @@ def require_admin(f):
     return _mark_auth_metadata(decorated_function, 'admin')
 
 def current_user_has_permission(page_name) -> bool:
-    """Return True when the authenticated user may use the given section."""
-    if is_auth_disabled() or is_admin():
+    """Return True when the current user may use the given section."""
+    if is_admin():
         return True
-    current_user = get_current_user()
-    if not current_user or not LoginAuth:
-        return False
-    user = LoginAuth.query.filter_by(id=current_user['id'], is_active=True).first()
+    user = get_session_user()
     return bool(user and user.has_permission(page_name))
+
+
+def current_user_has_options_tab(*tabs: str) -> bool:
+    """Return True when the current user was granted one of the settings tabs."""
+    if is_admin():
+        return True
+    user = get_session_user()
+    if not user:
+        return False
+    granted = user.get_options_tabs() or {}
+    return any(bool(granted.get(tab)) for tab in tabs)
+
+
+def require_options_tab(*tabs: str):
+    """Allow administrators and users who were granted one of the settings tabs."""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if not is_login_configured():
+                return jsonify({'error': 'Login system not configured'}), 503
+            if not is_authenticated():
+                return jsonify({'error': 'Authentication required'}), 401
+            if not current_user_has_options_tab(*tabs):
+                return jsonify({'error': f"Settings tab required: {' or '.join(tabs)}"}), 403
+            return f(*args, **kwargs)
+        return _mark_auth_metadata(decorated_function, 'permission', f"settings tab {' or '.join(tabs)}")
+    return decorator
 
 
 def require_permission(page_name):
@@ -367,90 +373,41 @@ def require_permission(page_name):
                 else:
                     return redirect(url_for('auth.login'))
             
-            # Admin can access everything
-            if is_admin():
-                if logger:
-                    logger.debug(f"🔐 Admin access granted to {page_name}")
+            if current_user_has_permission(page_name):
                 return f(*args, **kwargs)
-            
-            # Check user permissions
-            current_user = get_current_user()
-            if not current_user:
-                if logger:
-                    logger.warning(f"🔐 No current user found for {page_name} access")
-                if request.is_json:
-                    return jsonify({'error': 'Authentication required'}), 401
-                else:
-                    return redirect(url_for('auth.login'))
-            
-            try:
-                # Get user permissions
-                if not LoginAuth:
-                    if logger:
-                        logger.error(f"🔐 LoginAuth not available for {page_name} permission check")
-                    if request.is_json:
-                        return jsonify({'error': 'Permission system not available'}), 500
-                    else:
-                        return "Access denied", 403
-                
-                user = LoginAuth.query.filter_by(id=current_user['id'], is_active=True).first()
-                if not user:
-                    if logger:
-                        logger.warning(f"🔐 User {current_user['id']} not found or inactive for {page_name}")
-                    if request.is_json:
-                        return jsonify({'error': 'User not found'}), 403
-                    else:
-                        return "Access denied", 403
-                
-                if user.has_permission(page_name):
-                    if logger:
-                        logger.debug(f"🔐 Permission granted: user {user.username} access to {page_name}")
-                    return f(*args, **kwargs)
-                
-                # Access denied - user doesn't have permission
-                if logger:
-                    logger.info(f"🔐 Access denied: user {user.username} lacks permission for {page_name}")
-                
-                if request.is_json:
-                    return jsonify({'error': f'Access denied to {page_name} page'}), 403
-                else:
-                    return "Access denied", 403
-                    
-            except Exception as e:
-                if logger:
-                    logger.error(f"🔐 Exception checking permissions for {page_name}: {str(e)}")
-                    import traceback
-                    logger.error(f"🔐 Traceback: {traceback.format_exc()}")
-                
-                if request.is_json:
-                    return jsonify({'error': 'Error checking permissions'}), 500
-                else:
-                    return "Access denied", 403
+
+            if logger:
+                logger.info(f"🔐 Access denied: the current user lacks permission for {page_name}")
+            if request.is_json:
+                return jsonify({'error': f'Access denied to {page_name} page'}), 403
+            return "Access denied", 403
         
         return _mark_auth_metadata(decorated_function, 'permission', page_name)
     return decorator
 
+def lock_setup() -> None:
+    """Keep the first-run setup closed because accounts could not be loaded."""
+    global _setup_locked
+    _setup_locked = True
+
+
 def is_login_configured() -> bool:
     """
     Check if login system is configured.
-    
-    Returns:
-        bool: True if login is configured, False otherwise
+
+    Setup pages are public only while this is False, so a database error counts
+    as configured: nobody can create an administrator during an outage.
     """
     if is_auth_disabled():
         return True
-
     if not LoginAuth:
-        if logger:
-            logger.debug("🔐 LoginAuth model not initialized - login not configured")
-        return False
-    
+        return _setup_locked
     try:
         return LoginAuth.is_login_configured()
     except Exception as e:
         if logger:
-            logger.debug(f"🔐 Error checking login configuration: {str(e)}")
-        return False
+            logger.error(f"🔐 Could not check the login configuration, setup stays closed: {str(e)}")
+        return True
 
 def setup_session_config(app):
     """
